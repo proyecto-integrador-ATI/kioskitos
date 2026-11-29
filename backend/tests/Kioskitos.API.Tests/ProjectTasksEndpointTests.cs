@@ -1,0 +1,161 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Kioskitos.Application.Projects;
+using Kioskitos.Application.ProjectTasks;
+using Kioskitos.Application.Tags;
+using Kioskitos.Domain.Entities;
+using Kioskitos.Infrastructure.Auth;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace Kioskitos.API.Tests;
+
+public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplicationFactory>
+{
+    private readonly KioskitosWebApplicationFactory _factory;
+    private readonly User _user = new("google-sub", "user@example.com", "Test User");
+    private readonly User _otherUser = new("other-sub", "other@example.com", "Other User");
+
+    private readonly InMemoryProjectRepository _projects = new();
+    private readonly InMemoryProjectTaskRepository _tasks;
+
+    public ProjectTasksEndpointTests(KioskitosWebApplicationFactory factory)
+    {
+        _factory = factory;
+        _tasks = new InMemoryProjectTaskRepository(_projects);
+    }
+
+    public static TheoryData<string> ProtectedRoutes => new()
+    {
+        $"/api/projects/{Guid.NewGuid()}/tasks",
+        $"/api/projects/{Guid.NewGuid()}/tasks/{Guid.NewGuid()}",
+        $"/api/projects/{Guid.NewGuid()}/stages/{Guid.NewGuid()}/tasks"
+    };
+
+    [Theory]
+    [MemberData(nameof(ProtectedRoutes))]
+    public async Task Get_WithoutJwt_ReturnsUnauthorized(string route)
+    {
+        var response = await _factory.CreateClient().GetAsync(route);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task List_FiltersByStatusSentAsText()
+    {
+        var project = SeedProject(_user.Id);
+        var stage = project.Stages.Single();
+        await SeedTaskAsync(stage, "Wireframes", ProjectStatus.InProgress);
+        await SeedTaskAsync(stage, "Landing", ProjectStatus.Planning);
+
+        var response = await CreateClient(_user).GetAsync($"/api/projects/{project.Id}/tasks?status=InProgress");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var task = Assert.Single(json.EnumerateArray());
+        Assert.Equal("Wireframes", task.GetProperty("name").GetString());
+        Assert.Equal("InProgress", task.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, task.GetProperty("stageId").ValueKind);
+        Assert.False(task.TryGetProperty("description", out _)); // the list DTO has no long texts
+    }
+
+    [Fact]
+    public async Task List_WithUnknownStatus_ReturnsBadRequest()
+    {
+        var project = SeedProject(_user.Id);
+
+        var response = await CreateClient(_user).GetAsync($"/api/projects/{project.Id}/tasks?status=Unknown");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Endpoints_OfAnotherUsersProject_ReturnNotFound()
+    {
+        var project = SeedProject(_otherUser.Id, "Design");
+        var stage = project.Stages.Single();
+        var task = await SeedTaskAsync(stage, "Wireframes", ProjectStatus.Planning);
+        var client = CreateClient(_user);
+
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/projects/{project.Id}/tasks")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/projects/{project.Id}/stages/{stage.Id}/tasks")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/projects/{project.Id}/tasks/{task.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task GetById_ReturnsDetail()
+    {
+        var project = SeedProject(_user.Id, "Design");
+        var stage = project.Stages.Single();
+        var task = await SeedTaskAsync(stage, "Wireframes", ProjectStatus.Planning);
+
+        var json = await CreateClient(_user)
+            .GetFromJsonAsync<JsonElement>($"/api/projects/{project.Id}/tasks/{task.Id}");
+
+        Assert.Equal(stage.Id, json.GetProperty("stageId").GetGuid());
+        Assert.Equal("Home and contact", json.GetProperty("description").GetString());
+        Assert.Equal("Ask for the logo", json.GetProperty("comments").GetString());
+    }
+
+    [Fact]
+    public async Task Create_ReturnsLocationOfTheNewTask()
+    {
+        var project = SeedProject(_user.Id);
+
+        var response = await CreateClient(_user)
+            .PostAsJsonAsync($"/api/projects/{project.Id}/tasks", new { name = "Wireframes" });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var saved = Assert.Single(_tasks.Saved);
+        Assert.EndsWith($"/api/projects/{project.Id}/tasks/{saved.Id}", response.Headers.Location!.ToString());
+    }
+
+    private Project SeedProject(Guid userId, params string[] stageNames)
+    {
+        var project = new Project(userId, Guid.NewGuid(), "Website", null, null, null,
+            hasStages: stageNames.Length > 0, dueDate: null);
+
+        foreach (var name in stageNames)
+        {
+            project.AddStage(new StageName(userId, name));
+        }
+
+        _projects.Saved.Add(project);
+        return project;
+    }
+
+    private async Task<ProjectTask> SeedTaskAsync(Stage stage, string name, ProjectStatus status)
+    {
+        var task = new ProjectTask(stage.Id, name, "Home and contact", 4, null, true, "Ask for the logo", status);
+        await _tasks.AddAsync(task, CancellationToken.None);
+        await _tasks.SaveChangesAsync(CancellationToken.None);
+        return task;
+    }
+
+    private HttpClient CreateClient(User authenticatedUser)
+    {
+        var client = _factory
+            .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton<IProjectRepository>(_projects);
+                services.AddSingleton<IProjectTaskRepository>(_tasks);
+                services.AddSingleton<ITagRepository>(new InMemoryTagRepository());
+            }))
+            .CreateClient();
+        client.DefaultRequestHeaders.Authorization = Bearer(authenticatedUser);
+        return client;
+    }
+
+    private AuthenticationHeaderValue Bearer(User user)
+    {
+        var jwtOptions = _factory.Services.GetRequiredService<IOptions<JwtOptions>>();
+        return new AuthenticationHeaderValue("Bearer", new JwtTokenGenerator(jwtOptions).Generate(user));
+    }
+}
