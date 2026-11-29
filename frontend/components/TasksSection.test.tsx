@@ -46,8 +46,9 @@ describe("TasksSection", () => {
       "/projects/p1/tasks/t1",
     );
     expect(
-      screen.getByText("En curso · Entrega: 01/03/2027 · 4 h estimadas / 0 h registradas · Con entregable"),
+      screen.getByText("Entrega: 01/03/2027 · 4 h estimadas / 0 h registradas · Con entregable"),
     ).toBeInTheDocument();
+    expect(screen.getByLabelText("Estado de Wireframes")).toHaveValue("InProgress");
     expect(screen.getByText("Etiquetas: Web")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 3 })).not.toBeInTheDocument();
     expect(apiFetch).toHaveBeenCalledWith(
@@ -103,6 +104,47 @@ describe("TasksSection", () => {
       "href",
       "/projects/p1/tasks/new?stageId=s2",
     );
+  });
+
+  it("changes the status from the list without opening the form", async () => {
+    apiFetch.mockResolvedValueOnce([task({})]).mockResolvedValueOnce(task({ status: "Finished" }));
+
+    render(<TasksSection projectId="p1" stages={[]} />);
+    const select = await screen.findByLabelText("Estado de Wireframes");
+
+    await userEvent.selectOptions(select, "Finished");
+
+    expect(apiFetch).toHaveBeenLastCalledWith(
+      "/api/projects/p1/tasks/t1/status",
+      expect.objectContaining({ method: "PATCH", body: JSON.stringify({ status: "Finished" }) }),
+    );
+    expect(select).toHaveValue("Finished");
+  });
+
+  it("drops a task from a filtered list when its new status no longer matches", async () => {
+    apiFetch
+      .mockResolvedValueOnce([task({})])
+      .mockResolvedValueOnce([task({})])
+      .mockResolvedValueOnce(task({ status: "Blocked" }));
+
+    render(<TasksSection projectId="p1" stages={[]} />);
+    await screen.findByRole("link", { name: "Wireframes" });
+    await userEvent.selectOptions(screen.getByLabelText("Filtrar por estado"), "InProgress");
+    await userEvent.selectOptions(await screen.findByLabelText("Estado de Wireframes"), "Blocked");
+
+    expect(await screen.findByText("No hay tareas con ese estado.")).toBeInTheDocument();
+  });
+
+  it("keeps the saved status and shows an error when the quick change fails", async () => {
+    apiFetch.mockResolvedValueOnce([task({})]).mockRejectedValueOnce(new ApiError(500, null));
+
+    render(<TasksSection projectId="p1" stages={[]} />);
+    const select = await screen.findByLabelText("Estado de Wireframes");
+
+    await userEvent.selectOptions(select, "Blocked");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos cambiar el estado.");
+    expect(select).toHaveValue("InProgress");
   });
 
   it("shows the loading state and then an error", async () => {

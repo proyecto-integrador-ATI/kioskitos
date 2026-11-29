@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ApiError } from "../services/apiError";
 import { formatDate, STATUS_LABELS, type ProjectStatus, type Stage } from "../services/projects";
 import {
+  changeTaskStatus,
   formatHours,
   listProjectTasks,
   listStageTasks,
@@ -57,7 +58,18 @@ export function TasksSection({ projectId, stages, stageId }: Props) {
     };
   }, [projectId, stageId, status]);
 
-  const newTaskHref = `/projects/${projectId}/tasks/new${stageId ? `?stageId=${stageId}` : ""}`;
+  // Keeps the list in line with the change; with a filter, a task that no longer matches leaves it.
+  function handleStatusChanged(taskId: string, newStatus: ProjectStatus) {
+    setState((prev) => {
+      if (prev.kind !== "loaded") return prev;
+      const tasks = prev.tasks
+        .map((t) => (t.id === taskId ? { ...t, status: newStatus } : t))
+        .filter((t) => !status || t.status === status);
+      return { kind: "loaded", tasks };
+    });
+  }
+
+  const newTaskHref =`/projects/${projectId}/tasks/new${stageId ? `?stageId=${stageId}` : ""}`;
 
   return (
     <section className="mt-8" aria-labelledby="tasks-heading">
@@ -96,9 +108,14 @@ export function TasksSection({ projectId, stages, stageId }: Props) {
           (state.tasks.length === 0 ? (
             <EmptyState filtered={status !== ""} newTaskHref={newTaskHref} />
           ) : stages.length > 0 && !stageId ? (
-            <GroupedByStage projectId={projectId} stages={stages} tasks={state.tasks} />
+            <GroupedByStage
+              projectId={projectId}
+              stages={stages}
+              tasks={state.tasks}
+              onStatusChanged={handleStatusChanged}
+            />
           ) : (
-            <TaskList projectId={projectId} tasks={state.tasks} />
+            <TaskList projectId={projectId} tasks={state.tasks} onStatusChanged={handleStatusChanged} />
           ))}
       </div>
     </section>
@@ -122,11 +139,10 @@ function GroupedByStage({
   projectId,
   stages,
   tasks,
+  onStatusChanged,
 }: {
-  projectId: string;
   stages: Stage[];
-  tasks: ProjectTaskSummary[];
-}) {
+} & TaskListProps) {
   return (
     <div className="flex flex-col gap-6">
       {stages.map((stage) => {
@@ -140,7 +156,7 @@ function GroupedByStage({
             </h3>
             <div className="mt-2">
               {stageTasks.length > 0 ? (
-                <TaskList projectId={projectId} tasks={stageTasks} />
+                <TaskList projectId={projectId} tasks={stageTasks} onStatusChanged={onStatusChanged} />
               ) : (
                 <p className="text-sm text-slate-600">Sin tareas en esta etapa.</p>
               )}
@@ -152,17 +168,25 @@ function GroupedByStage({
   );
 }
 
-function TaskList({ projectId, tasks }: { projectId: string; tasks: ProjectTaskSummary[] }) {
+type TaskListProps = {
+  projectId: string;
+  tasks: ProjectTaskSummary[];
+  onStatusChanged: (taskId: string, status: ProjectStatus) => void;
+};
+
+function TaskList({ projectId, tasks, onStatusChanged }: TaskListProps) {
   return (
     <ul className="flex flex-col gap-2">
       {tasks.map((t) => (
         <li key={t.id} className="rounded-md border border-slate-200 p-3">
-          <Link href={`/projects/${projectId}/tasks/${t.id}`} className="font-medium hover:underline">
-            {t.name}
-          </Link>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Link href={`/projects/${projectId}/tasks/${t.id}`} className="font-medium hover:underline">
+              {t.name}
+            </Link>
+            <QuickStatus projectId={projectId} task={t} onChanged={onStatusChanged} />
+          </div>
           <p className="text-sm text-slate-600">
-            {STATUS_LABELS[t.status]}
-            {` · Entrega: ${t.dueDate ? formatDate(t.dueDate) : "sin fecha"}`}
+            {`Entrega: ${t.dueDate ? formatDate(t.dueDate) : "sin fecha"}`}
             {` · ${formatHours(t)}`}
             {t.hasDeliverable && " · Con entregable"}
           </p>
@@ -172,5 +196,54 @@ function TaskList({ projectId, tasks }: { projectId: string; tasks: ProjectTaskS
         </li>
       ))}
     </ul>
+  );
+}
+
+type QuickStatusProps = {
+  projectId: string;
+  task: ProjectTaskSummary;
+  onChanged: (taskId: string, status: ProjectStatus) => void;
+};
+
+/** Changes the task status right from the list, without opening the form. */
+function QuickStatus({ projectId, task, onChanged }: QuickStatusProps) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function change(status: ProjectStatus) {
+    setSaving(true);
+    setError(null);
+    try {
+      await changeTaskStatus(projectId, task.id, status);
+      onChanged(task.id, status);
+    } catch {
+      // The select is controlled by task.status, so it goes back to the saved value.
+      setError("No pudimos cambiar el estado. Probá de nuevo.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <select
+        aria-label={`Estado de ${task.name}`}
+        value={task.status}
+        disabled={saving}
+        onChange={(e) => change(e.target.value as ProjectStatus)}
+        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm disabled:opacity-50"
+      >
+        {STATUSES.map((s) => (
+          <option key={s} value={s}>
+            {STATUS_LABELS[s]}
+          </option>
+        ))}
+      </select>
+      {error && (
+        <p role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../../../../../services/apiError";
+import { setNotice } from "../../../../../services/notice";
 import TaskPage from "./page";
 
 const replace = vi.fn();
@@ -84,6 +85,19 @@ describe("TaskPage", () => {
       "/projects/p1/stages/s1",
     );
     expect(apiFetch).toHaveBeenCalledWith("/api/projects/p1/tasks/t1", expect.anything());
+  });
+
+  it("offers to edit the task and shows the notice left by the edit page", async () => {
+    answer(() => Promise.resolve(TASK));
+    setNotice('Guardamos los cambios de la tarea "Wireframes".');
+
+    render(<TaskPage />);
+
+    expect(await screen.findByRole("link", { name: "Editar tarea" })).toHaveAttribute(
+      "href",
+      "/projects/p1/tasks/t1/edit",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent('Guardamos los cambios de la tarea "Wireframes".');
   });
 
   it("links back to the project when the task has no stage", async () => {

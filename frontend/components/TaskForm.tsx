@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { STATUS_LABELS, type ProjectStatus, type Stage } from "../services/projects";
+import type { ProjectTask } from "../services/tasks";
 import { TagSelector } from "./TagSelector";
 
 const MAX_HOURS = 9999.99;
@@ -47,8 +48,24 @@ const taskSchema = (hasStages: boolean) =>
       }
     });
 
-type FormInput = z.input<ReturnType<typeof taskSchema>>;
+export type TaskFormInput = z.input<ReturnType<typeof taskSchema>>;
+type FormInput = TaskFormInput;
 export type TaskFormOutput = z.output<ReturnType<typeof taskSchema>>;
+
+/** Current data of a task, as the form fields expect it, to edit it. */
+export function toTaskFormValues(task: ProjectTask): TaskFormInput {
+  return {
+    name: task.name,
+    stageId: task.stageId ?? "",
+    description: task.description ?? "",
+    status: task.status,
+    estimatedHours: task.estimatedHours === null ? "" : String(task.estimatedHours),
+    dueDate: task.dueDate ?? "",
+    hasDeliverable: task.hasDeliverable,
+    tags: task.tags.map((t) => t.name),
+    comments: task.comments ?? "",
+  };
+}
 type FieldName = "name" | "stageId" | "description" | "estimatedHours" | "dueDate" | "comments";
 
 type TaskFormProps = {
@@ -57,6 +74,8 @@ type TaskFormProps = {
   /** Names of the user's existing tags. */
   availableTags: string[];
   defaultStageId?: string;
+  /** Data to start from when editing; a blank form otherwise. */
+  initialValues?: TaskFormInput;
   submitLabel: string;
   submittingLabel: string;
   cancelHref: string;
@@ -71,13 +90,14 @@ export function TaskForm({
   stages,
   availableTags,
   defaultStageId,
+  initialValues,
   submitLabel,
   submittingLabel,
   cancelHref,
   onSubmit,
 }: TaskFormProps) {
   const hasStages = stages.length > 0;
-  const defaultValues: FormInput = {
+  const defaultValues: FormInput = initialValues ?? {
     name: "",
     stageId: defaultStageId ?? "",
     description: "",
