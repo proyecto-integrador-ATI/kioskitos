@@ -7,6 +7,17 @@ public interface IProjectTaskRepository
     /// <summary>Adds a new task. It is persisted by the next SaveChanges of the unit of work.</summary>
     Task AddAsync(ProjectTask task, CancellationToken ct);
 
+    /// <summary>Returns the task with its tags, only if its project belongs to the user.</summary>
+    Task<ProjectTask?> GetByIdAsync(Guid userId, Guid taskId, CancellationToken ct);
+
+    /// <summary>Returns the tasks of every stage of the user's project, with their tags, optionally only those in a status.</summary>
+    Task<IReadOnlyList<ProjectTask>> ListByProjectAsync(
+        Guid userId, Guid projectId, ProjectStatus? status, CancellationToken ct);
+
+    /// <summary>Returns the tasks of a stage of the user's projects, with their tags, optionally only those in a status.</summary>
+    Task<IReadOnlyList<ProjectTask>> ListByStageAsync(
+        Guid userId, Guid stageId, ProjectStatus? status, CancellationToken ct);
+
     /// <summary>Saves every pending change of the unit of work (the task and its new tags).</summary>
     Task SaveChangesAsync(CancellationToken ct);
 

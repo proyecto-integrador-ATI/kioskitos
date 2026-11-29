@@ -20,8 +20,33 @@ public sealed record ProjectTaskDto(
     string? Comments,
     IReadOnlyList<TagDto> Tags);
 
+/// <summary>Task row of a list: no long texts. StageId is null for the generic stage.</summary>
+public sealed record ProjectTaskSummaryDto(
+    Guid Id,
+    Guid? StageId,
+    string Name,
+    ProjectStatus Status,
+    decimal? EstimatedHours,
+    decimal LoggedHours,
+    DateTime CreatedAt,
+    DateOnly? DueDate,
+    bool HasDeliverable,
+    IReadOnlyList<TagDto> Tags);
+
 internal static class ProjectTaskMappings
 {
+    public static ProjectTaskSummaryDto ToSummaryDto(this ProjectTask task, Stage stage) => new(
+        task.Id,
+        stage.IsGeneric ? null : stage.Id,
+        task.Name,
+        task.Status,
+        task.EstimatedHours,
+        task.LoggedHours,
+        task.CreatedAt,
+        task.DueDate,
+        task.HasDeliverable,
+        task.ToTagDtos());
+
     public static ProjectTaskDto ToDto(this ProjectTask task, Guid projectId, Stage stage) => new(
         task.Id,
         projectId,
@@ -36,8 +61,10 @@ internal static class ProjectTaskMappings
         task.DueDate,
         task.HasDeliverable,
         task.Comments,
-        task.Tags
-            .Select(tt => new TagDto(tt.Tag.Id, tt.Tag.Name))
-            .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList());
+        task.ToTagDtos());
+
+    private static IReadOnlyList<TagDto> ToTagDtos(this ProjectTask task) => task.Tags
+        .Select(tt => new TagDto(tt.Tag.Id, tt.Tag.Name))
+        .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+        .ToList();
 }

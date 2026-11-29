@@ -1,5 +1,6 @@
 using Kioskitos.API.Contracts;
 using Kioskitos.Application.ProjectTasks;
+using Kioskitos.Domain.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -8,8 +9,48 @@ namespace Kioskitos.API.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/projects/{projectId:guid}/tasks")]
-public sealed class ProjectTasksController(CreateProjectTaskService createService) : ControllerBase
+public sealed class ProjectTasksController(
+    CreateProjectTaskService createService,
+    ProjectTaskQueryService queryService) : ControllerBase
 {
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<ProjectTaskSummaryDto>>> List(
+        Guid projectId, [FromQuery] ProjectStatus? status, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var tasks = await queryService.ListByProjectAsync(userId, projectId, status, ct);
+        return tasks is null ? NotFound() : Ok(tasks);
+    }
+
+    [HttpGet("~/api/projects/{projectId:guid}/stages/{stageId:guid}/tasks")]
+    public async Task<ActionResult<IReadOnlyList<ProjectTaskSummaryDto>>> ListByStage(
+        Guid projectId, Guid stageId, [FromQuery] ProjectStatus? status, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var tasks = await queryService.ListByStageAsync(userId, projectId, stageId, status, ct);
+        return tasks is null ? NotFound() : Ok(tasks);
+    }
+
+    [HttpGet("{taskId:guid}")]
+    public async Task<ActionResult<ProjectTaskDto>> GetById(Guid projectId, Guid taskId, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var task = await queryService.GetByIdAsync(userId, projectId, taskId, ct);
+        return task is null ? NotFound() : Ok(task);
+    }
+
     [HttpPost]
     public async Task<ActionResult<ProjectTaskDto>> Create(
         Guid projectId, CreateProjectTaskRequest request, CancellationToken ct)
@@ -35,8 +76,7 @@ public sealed class ProjectTasksController(CreateProjectTaskService createServic
 
         if (result.Succeeded)
         {
-            // There is no endpoint to read a single task yet, so no Location header.
-            return StatusCode(StatusCodes.Status201Created, result.Task);
+            return CreatedAtAction(nameof(GetById), new { projectId, taskId = result.Task!.Id }, result.Task);
         }
 
         return result.Error switch
