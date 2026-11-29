@@ -58,10 +58,7 @@ public sealed class ProjectTask
             throw new ArgumentOutOfRangeException(nameof(estimatedHours), estimatedHours, "Invalid estimated hours.");
         }
 
-        if (!Enum.IsDefined(status))
-        {
-            throw new ArgumentOutOfRangeException(nameof(status), status, "Invalid task status.");
-        }
+        EnsureValidStatus(status);
 
         Id = Guid.NewGuid();
         StageId = stageId;
@@ -78,6 +75,75 @@ public sealed class ProjectTask
     }
 
     /// <summary>
+    /// Replaces the editable data. LoggedHours is left alone: it only changes through time logging.
+    /// The caller must check that the new stage belongs to the same project.
+    /// </summary>
+    public void Update(
+        Guid stageId,
+        string name,
+        string? description,
+        ProjectStatus status,
+        decimal? estimatedHours,
+        DateOnly? dueDate,
+        bool hasDeliverable,
+        string? comments)
+    {
+        if (stageId == Guid.Empty)
+        {
+            throw new ArgumentException("The task must belong to a stage.", nameof(stageId));
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new ArgumentException("The task name is required.", nameof(name));
+        }
+
+        if (estimatedHours is < 0 or > MaxHours)
+        {
+            throw new ArgumentOutOfRangeException(nameof(estimatedHours), estimatedHours, "Invalid estimated hours.");
+        }
+
+        EnsureValidStatus(status);
+
+        StageId = stageId;
+        Name = name.Trim();
+        Description = Normalize(description);
+        Status = status;
+        EstimatedHours = estimatedHours;
+        DueDate = dueDate;
+        HasDeliverable = hasDeliverable;
+        Comments = Normalize(comments);
+        Touch();
+    }
+
+    public void ChangeStatus(ProjectStatus status)
+    {
+        EnsureValidStatus(status);
+
+        Status = status;
+        Touch();
+    }
+
+    /// <summary>
+    /// Leaves the task with exactly these tags: keeps the ones it already had, adds the new ones and
+    /// drops the rest. Same rule as <see cref="AddTag"/>: only tags of the project's owner.
+    /// </summary>
+    public void ReplaceTags(IEnumerable<Tag> tags)
+    {
+        var replacement = tags.ToList();
+        var keptIds = replacement.Select(t => t.Id).ToHashSet();
+
+        _tags.RemoveAll(tt => !keptIds.Contains(tt.TagId));
+
+        foreach (var tag in replacement)
+        {
+            AddTag(tag);
+        }
+
+        Touch();
+    }
+
+    /// <summary>
     /// Associates a tag. Adding an already associated tag does nothing. The task has no user of
     /// its own, so the caller must only pass tags of the project's owner.
     /// </summary>
@@ -91,6 +157,16 @@ public sealed class ProjectTask
         }
 
         _tags.Add(new ProjectTaskTag(Id, tag));
+    }
+
+    private void Touch() => UpdatedAt = DateTime.UtcNow;
+
+    private static void EnsureValidStatus(ProjectStatus status)
+    {
+        if (!Enum.IsDefined(status))
+        {
+            throw new ArgumentOutOfRangeException(nameof(status), status, "Invalid task status.");
+        }
     }
 
     private static string? Normalize(string? value) =>
