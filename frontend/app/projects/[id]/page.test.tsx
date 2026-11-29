@@ -40,6 +40,8 @@ const PROJECT = {
 describe("ProjectPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The project comes from each test's mockResolvedValueOnce; the task list after it is empty.
+    apiFetch.mockResolvedValue([]);
     localStorage.clear();
     searchParams = new URLSearchParams();
     takeNotice();
@@ -68,7 +70,7 @@ describe("ProjectPage", () => {
     render(<ProjectPage />);
 
     expect(await screen.findByRole("heading", { name: "Website" })).toBeInTheDocument();
-    expect(screen.getByText("Planificación")).toBeInTheDocument();
+    expect(screen.getByText("Planificación", { selector: "dd" })).toBeInTheDocument();
     expect(screen.getByText("01/03/2027")).toBeInTheDocument();
     expect(screen.getByText("Branding, Web")).toBeInTheDocument();
     expect(screen.getByText("Corporate site")).toBeInTheDocument();
@@ -101,6 +103,18 @@ describe("ProjectPage", () => {
       "href",
       "/projects/p1/tasks/new?stageId=s2",
     );
+    expect(screen.getByRole("link", { name: "Diseño" })).toHaveAttribute("href", "/projects/p1/stages/s1");
+  });
+
+  it("shows the project's tasks section", async () => {
+    localStorage.setItem("kioskitos_token", "jwt");
+    apiFetch.mockResolvedValueOnce(PROJECT);
+
+    render(<ProjectPage />);
+
+    expect(await screen.findByRole("heading", { name: "Tareas" })).toBeInTheDocument();
+    expect(await screen.findByText("Todavía no hay tareas.")).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith("/api/projects/p1/tasks", expect.anything());
   });
 
   it("shows an error when the project does not exist", async () => {

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { TasksSection } from "../../../components/TasksSection";
 import { ApiError } from "../../../services/apiError";
 import { getToken } from "../../../services/auth";
 import { takeNotice } from "../../../services/notice";
@@ -97,7 +98,10 @@ function ProjectDetail() {
             <ol className="list-decimal pl-5">
               {project.stages.map((s) => (
                 <li key={s.id}>
-                  {s.name} <span className="text-slate-500">({STATUS_LABELS[s.status]})</span>{" "}
+                  <Link href={`/projects/${project.id}/stages/${s.id}`} className="hover:underline">
+                    {s.name}
+                  </Link>{" "}
+                  <span className="text-slate-500">({STATUS_LABELS[s.status]})</span>{" "}
                   <Link
                     href={`/projects/${project.id}/tasks/new?stageId=${s.id}`}
                     aria-label={`Nueva tarea en ${s.name}`}
@@ -121,6 +125,8 @@ function ProjectDetail() {
         <dt className="font-medium">Alcance</dt>
         <dd className="whitespace-pre-line">{project.scope ?? "—"}</dd>
       </dl>
+
+      <TasksSection projectId={project.id} stages={project.stages} />
     </main>
   );
 }
