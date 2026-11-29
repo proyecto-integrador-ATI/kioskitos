@@ -117,6 +117,97 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
         Assert.EndsWith($"/api/projects/{project.Id}/tasks/{saved.Id}", response.Headers.Location!.ToString());
     }
 
+    [Fact]
+    public async Task Update_WithoutJwt_ReturnsUnauthorized()
+    {
+        var response = await _factory.CreateClient().PutAsJsonAsync(
+            $"/api/projects/{Guid.NewGuid()}/tasks/{Guid.NewGuid()}", new { name = "Landing", status = "Planning" });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Update_ReturnsTheUpdatedTask()
+    {
+        var project = SeedProject(_user.Id, "Design", "Development");
+        var development = project.Stages.Single(s => s.StageName!.Name == "Development");
+        var task = await SeedTaskAsync(project.Stages.Single(s => s.StageName!.Name == "Design"),
+            "Wireframes", ProjectStatus.Planning);
+
+        var response = await CreateClient(_user).PutAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}",
+            new { stageId = development.Id, name = "Landing", status = "InReview", tags = new[] { "Web" } });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Landing", json.GetProperty("name").GetString());
+        Assert.Equal("InReview", json.GetProperty("status").GetString());
+        Assert.Equal(development.Id, json.GetProperty("stageId").GetGuid());
+        Assert.Equal("Web", json.GetProperty("tags")[0].GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Update_WithoutStatus_ReturnsBadRequest()
+    {
+        var project = SeedProject(_user.Id);
+        var task = await SeedTaskAsync(project.Stages.Single(), "Wireframes", ProjectStatus.Planning);
+
+        var response = await CreateClient(_user).PutAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}", new { name = "Landing" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Wireframes", task.Name);
+    }
+
+    [Fact]
+    public async Task Update_ToStageOfAnotherProject_ReturnsInvalidStage()
+    {
+        var project = SeedProject(_user.Id, "Design");
+        var otherProject = SeedProject(_user.Id, "Design");
+        var task = await SeedTaskAsync(project.Stages.Single(), "Wireframes", ProjectStatus.Planning);
+
+        var response = await CreateClient(_user).PutAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}",
+            new { stageId = otherProject.Stages.Single().Id, name = "Landing", status = "Planning" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_stage", problem.GetProperty("errorCode").GetString());
+    }
+
+    [Fact]
+    public async Task ChangeStatus_ReturnsTheTaskWithTheNewStatus()
+    {
+        var project = SeedProject(_user.Id);
+        var task = await SeedTaskAsync(project.Stages.Single(), "Wireframes", ProjectStatus.Planning);
+
+        var response = await CreateClient(_user).PatchAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}/status", new { status = "Finished" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Finished", json.GetProperty("status").GetString());
+        Assert.Equal("Wireframes", json.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task UpdateAndChangeStatus_OfAnotherUsersTask_ReturnNotFound()
+    {
+        var project = SeedProject(_otherUser.Id);
+        var task = await SeedTaskAsync(project.Stages.Single(), "Wireframes", ProjectStatus.Planning);
+        var client = CreateClient(_user);
+
+        var put = await client.PutAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}", new { name = "Landing", status = "Planning" });
+        var patch = await client.PatchAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}/status", new { status = "Finished" });
+
+        Assert.Equal(HttpStatusCode.NotFound, put.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, patch.StatusCode);
+        Assert.Equal(ProjectStatus.Planning, task.Status);
+        Assert.Equal("Wireframes", task.Name);
+    }
+
     private Project SeedProject(Guid userId, params string[] stageNames)
     {
         var project = new Project(userId, Guid.NewGuid(), "Website", null, null, null,

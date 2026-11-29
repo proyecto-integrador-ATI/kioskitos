@@ -70,4 +70,69 @@ public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory fac
                 .Users.Where(u => u.Id == user.Id || u.Id == otherUser.Id).ExecuteDeleteAsync();
         }
     }
+
+    [RequiresDatabaseFact]
+    public async Task FindForUpdate_SavesNewStageDataAndSyncedTags()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "tasks-update@example.com", "Db User");
+        var client = new Client(user.Id, "Acme", null, null);
+        client.AddContact("Ana", "ana@acme.com", "099123456");
+        var project = new Project(user.Id, client.Id, "App", null, null, null, true, null);
+        project.AddStage(new StageName(user.Id, "Design"));
+        project.AddStage(new StageName(user.Id, "Development"));
+        var design = project.Stages.Single(s => s.StageName!.Name == "Design");
+        var development = project.Stages.Single(s => s.StageName!.Name == "Development");
+
+        var web = new Tag(user.Id, "Web");
+        var urgent = new Tag(user.Id, "Urgent");
+        var task = new ProjectTask(design.Id, "Wireframes", null, null, null, false, null);
+        task.AddTag(web);
+        task.AddTag(urgent);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(user);
+            db.Clients.Add(client);
+            db.Projects.Add(project);
+            db.Tasks.Add(task);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var repository = new ProjectTaskRepository(db);
+                var tracked = await repository.FindForUpdateAsync(user.Id, task.Id, CancellationToken.None);
+                Assert.NotNull(tracked);
+
+                var keptWeb = tracked.Tags.Single(tt => tt.TagId == web.Id).Tag;
+                var print = new Tag(user.Id, "Print");
+                db.Tags.Add(print);
+                tracked.Update(development.Id, "Landing", null, ProjectStatus.InProgress, 3, null, true, null);
+                tracked.ReplaceTags([keptWeb, print]);
+                await repository.SaveChangesAsync(CancellationToken.None);
+            }
+
+            using (var scope = factory.Services.CreateScope())
+            {
+                var repository = new ProjectTaskRepository(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+                var saved = await repository.GetByIdAsync(user.Id, task.Id, CancellationToken.None);
+
+                Assert.NotNull(saved);
+                Assert.Equal(development.Id, saved.StageId);
+                Assert.Equal("Landing", saved.Name);
+                Assert.Equal(ProjectStatus.InProgress, saved.Status);
+                Assert.Equal(["Print", "Web"], saved.Tags.Select(tt => tt.Tag.Name).Order());
+            }
+        }
+        finally
+        {
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
+        }
+    }
 }
