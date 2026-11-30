@@ -194,10 +194,6 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("Deliverable")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
                     b.Property<string>("Description")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
@@ -208,6 +204,9 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
                     b.Property<decimal?>("EstimatedHours")
                         .HasPrecision(8, 2)
                         .HasColumnType("numeric(8,2)");
+
+                    b.Property<bool>("HasDeliverable")
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("IsGeneric")
                         .HasColumnType("boolean");
