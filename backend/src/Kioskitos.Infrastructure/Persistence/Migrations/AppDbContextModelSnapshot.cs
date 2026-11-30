@@ -331,7 +331,7 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("DataProtectionKeys");
+                    b.ToTable("DataProtectionKeys", (string)null);
                 });
 
             modelBuilder.Entity("Kioskitos.Domain.Entities.Client", b =>
