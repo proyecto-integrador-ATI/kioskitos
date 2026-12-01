@@ -19,6 +19,21 @@ export type ProjectTask = {
   tags: Tag[];
 };
 
+/** Task row of a list: no long texts. */
+export type ProjectTaskSummary = Pick<
+  ProjectTask,
+  | "id"
+  | "stageId"
+  | "name"
+  | "status"
+  | "estimatedHours"
+  | "loggedHours"
+  | "createdAt"
+  | "dueDate"
+  | "hasDeliverable"
+  | "tags"
+>;
+
 export type CreateTaskInput = {
   stageId?: string; // required for projects with stages, omitted otherwise
   name: string;
@@ -39,3 +54,26 @@ export const createTask = (projectId: string, input: CreateTaskInput) =>
     headers: authHeaders(),
     body: JSON.stringify(input),
   });
+
+const statusQuery = (status?: ProjectStatus) => (status ? `?status=${status}` : "");
+
+/** Tasks of every stage of the project, sorted by due date and then by creation date. */
+export const listProjectTasks = (projectId: string, status?: ProjectStatus) =>
+  apiFetch<ProjectTaskSummary[]>(`/api/projects/${projectId}/tasks${statusQuery(status)}`, {
+    headers: authHeaders(),
+  });
+
+export const listStageTasks = (projectId: string, stageId: string, status?: ProjectStatus) =>
+  apiFetch<ProjectTaskSummary[]>(
+    `/api/projects/${projectId}/stages/${stageId}/tasks${statusQuery(status)}`,
+    { headers: authHeaders() },
+  );
+
+export const getTask = (projectId: string, taskId: string) =>
+  apiFetch<ProjectTask>(`/api/projects/${projectId}/tasks/${taskId}`, { headers: authHeaders() });
+
+/** "4 estimadas / 0 registradas"; estimated hours are optional. */
+export function formatHours(task: Pick<ProjectTask, "estimatedHours" | "loggedHours">): string {
+  const estimated = task.estimatedHours === null ? "Sin estimar" : `${task.estimatedHours} h estimadas`;
+  return `${estimated} / ${task.loggedHours} h registradas`;
+}
