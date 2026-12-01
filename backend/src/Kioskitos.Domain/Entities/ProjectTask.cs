@@ -1,0 +1,98 @@
+namespace Kioskitos.Domain.Entities;
+
+/// <summary>
+/// Task inside a stage. Named ProjectTask so it does not clash with System.Threading.Tasks.Task.
+/// The project is reached through the stage, so it is not stored twice.
+/// </summary>
+public sealed class ProjectTask
+{
+    public const int NameMaxLength = 200;
+    public const int TextMaxLength = 2000;
+    public const decimal MaxHours = 9999.99m;
+
+    private readonly List<ProjectTaskTag> _tags = [];
+
+    public Guid Id { get; private set; }
+    public Guid StageId { get; private set; }
+
+    public string Name { get; private set; } = null!;
+    public string? Description { get; private set; }
+    public ProjectStatus Status { get; private set; }
+    public decimal? EstimatedHours { get; private set; }
+
+    /// <summary>Hours logged on the task. Stays at 0 until time logging exists.</summary>
+    public decimal LoggedHours { get; private set; }
+
+    public DateTime CreatedAt { get; private set; }
+    public DateTime UpdatedAt { get; private set; }
+    public DateOnly? DueDate { get; private set; }
+    public bool HasDeliverable { get; private set; }
+    public string? Comments { get; private set; }
+
+    public IReadOnlyCollection<ProjectTaskTag> Tags => _tags.AsReadOnly();
+
+    private ProjectTask() { } // EF Core
+
+    public ProjectTask(
+        Guid stageId,
+        string name,
+        string? description,
+        decimal? estimatedHours,
+        DateOnly? dueDate,
+        bool hasDeliverable,
+        string? comments,
+        ProjectStatus status = ProjectStatus.Planning)
+    {
+        if (stageId == Guid.Empty)
+        {
+            throw new ArgumentException("The task must belong to a stage.", nameof(stageId));
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new ArgumentException("The task name is required.", nameof(name));
+        }
+
+        if (estimatedHours is < 0 or > MaxHours)
+        {
+            throw new ArgumentOutOfRangeException(nameof(estimatedHours), estimatedHours, "Invalid estimated hours.");
+        }
+
+        if (!Enum.IsDefined(status))
+        {
+            throw new ArgumentOutOfRangeException(nameof(status), status, "Invalid task status.");
+        }
+
+        Id = Guid.NewGuid();
+        StageId = stageId;
+        Name = name.Trim();
+        Description = Normalize(description);
+        Status = status;
+        EstimatedHours = estimatedHours;
+        LoggedHours = 0;
+        CreatedAt = DateTime.UtcNow;
+        UpdatedAt = CreatedAt;
+        DueDate = dueDate;
+        HasDeliverable = hasDeliverable;
+        Comments = Normalize(comments);
+    }
+
+    /// <summary>
+    /// Associates a tag. Adding an already associated tag does nothing. The task has no user of
+    /// its own, so the caller must only pass tags of the project's owner.
+    /// </summary>
+    public void AddTag(Tag tag)
+    {
+        ArgumentNullException.ThrowIfNull(tag);
+
+        if (_tags.Any(t => t.TagId == tag.Id))
+        {
+            return;
+        }
+
+        _tags.Add(new ProjectTaskTag(Id, tag));
+    }
+
+    private static string? Normalize(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

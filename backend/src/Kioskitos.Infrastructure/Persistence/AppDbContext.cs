@@ -19,6 +19,9 @@ public sealed class AppDbContext(
     public DbSet<StageName> StageNames => Set<StageName>();
     public DbSet<Tag> Tags => Set<Tag>();
     public DbSet<ProjectTag> ProjectTags => Set<ProjectTag>();
+    
+    public DbSet<ProjectTask> Tasks => Set<ProjectTask>();
+    public DbSet<ProjectTaskTag> TaskTags => Set<ProjectTaskTag>();
 
     // Data Protection keys: they must be persisted to be able to decrypt the refresh tokens.
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
