@@ -4,14 +4,7 @@ using Kioskitos.Domain.Entities;
 namespace Kioskitos.Application.Projects;
 
 /// <summary>Stage to add at the end of a project. A new stage name is created for the user on the fly.</summary>
-public sealed record AddStageCommand(
-    Guid ProjectId,
-    string StageName,
-    string? Description,
-    ProjectStatus? Status,
-    decimal? EstimatedHours,
-    DateOnly? DueDate,
-    bool HasDeliverable);
+public sealed record AddStageCommand(Guid ProjectId, StageInput Stage);
 
 public enum AddStageError
 {
@@ -79,7 +72,7 @@ public sealed class AddStageService(IProjectRepository projects, IStageNameRepos
             return (null, AddStageError.ProjectWithoutStages);
         }
 
-        var name = command.StageName.Trim();
+        var name = command.Stage.StageName.Trim();
         var existing = await stageNames.FindByNamesAsync(userId, [name], ct);
         var stageName = existing.FirstOrDefault(sn =>
             string.Equals(sn.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -94,22 +87,9 @@ public sealed class AddStageService(IProjectRepository projects, IStageNameRepos
             return (null, AddStageError.StageAlreadyExists);
         }
 
-        var details = new StageDetails(
-            command.Description,
-            command.Status ?? ProjectStatus.Planning,
-            command.EstimatedHours,
-            command.DueDate,
-            command.HasDeliverable);
-
-        return (project.AddStage(stageName, details), null);
+        return (project.AddStage(stageName, command.Stage.ToDetails()), null);
     }
 
-    // Mirrors the domain rules so invalid input is answered with InvalidData instead of an exception.
     private static bool IsValid(AddStageCommand command) =>
-        command.ProjectId != Guid.Empty
-        && !string.IsNullOrWhiteSpace(command.StageName)
-        && command.StageName.Trim().Length <= StageName.NameMaxLength
-        && (command.Description is null || command.Description.Trim().Length <= Stage.DescriptionMaxLength)
-        && (command.Status is null || Enum.IsDefined(command.Status.Value))
-        && command.EstimatedHours is null or (>= 0 and <= Stage.EstimatedHoursMax);
+        command.ProjectId != Guid.Empty && command.Stage.IsValid();
 }

@@ -69,28 +69,35 @@ public sealed class ProjectsDatabaseTests(KioskitosWebApplicationFactory factory
             var tags = await http.GetFromJsonAsync<JsonElement>("/api/tags");
             Assert.Equal(2, tags.GetArrayLength());
 
-            // A project with stages stores them in order and reuses the user's stage names.
+            // A project with stages stores them in order, with their details, and reuses the user's stage names.
             var withStages = await http.PostAsJsonAsync("/api/projects", new
             {
                 clientId = client.Id,
                 name = "App",
                 hasStages = true,
-                stages = new[] { "Design", "Development" }
+                stages = new object[]
+                {
+                    new { stageName = "Design", estimatedHours = 6.75, dueDate = "2027-02-01", hasDeliverable = true },
+                    new { stageName = "Development" }
+                }
             });
             Assert.Equal(HttpStatusCode.Created, withStages.StatusCode);
             var withStagesId = (await withStages.Content.ReadFromJsonAsync<JsonElement>())
                 .GetProperty("id").GetGuid();
             var withStagesDetail = await http.GetFromJsonAsync<JsonElement>($"/api/projects/{withStagesId}");
-            Assert.Equal(
-                ["Design", "Development"],
-                withStagesDetail.GetProperty("stages").EnumerateArray().Select(s => s.GetProperty("name").GetString()));
+            var storedStages = withStagesDetail.GetProperty("stages").EnumerateArray().ToList();
+            Assert.Equal(["Design", "Development"], storedStages.Select(s => s.GetProperty("name").GetString()));
+            Assert.Equal(6.75m, storedStages[0].GetProperty("estimatedHours").GetDecimal());
+            Assert.Equal("2027-02-01", storedStages[0].GetProperty("dueDate").GetString());
+            Assert.True(storedStages[0].GetProperty("hasDeliverable").GetBoolean());
+            Assert.False(storedStages[1].GetProperty("hasDeliverable").GetBoolean());
 
             var again = await http.PostAsJsonAsync("/api/projects", new
             {
                 clientId = client.Id,
                 name = "App 2",
                 hasStages = true,
-                stages = new[] { "design" }
+                stages = new[] { new { stageName = "design" } }
             });
             Assert.Equal(HttpStatusCode.Created, again.StatusCode);
             var stageNames = await http.GetFromJsonAsync<JsonElement>("/api/stage-names");
@@ -245,7 +252,7 @@ public sealed class ProjectsDatabaseTests(KioskitosWebApplicationFactory factory
                 clientId = client.Id,
                 name = "App",
                 hasStages = true,
-                stages = new[] { "Design" }
+                stages = new[] { new { stageName = "Design" } }
             });
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
             var projectId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();

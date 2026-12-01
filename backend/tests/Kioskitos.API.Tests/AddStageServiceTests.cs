@@ -32,7 +32,7 @@ public sealed class AddStageServiceTests
         decimal? estimatedHours = null,
         DateOnly? dueDate = null,
         bool hasDeliverable = false) =>
-        new(projectId, stageName, description, status, estimatedHours, dueDate, hasDeliverable);
+        new(projectId, new StageInput(stageName, description, status, estimatedHours, dueDate, hasDeliverable));
 
     [Fact]
     public async Task Add_SavesStageOnceWithDetailsAndReturnsDto()

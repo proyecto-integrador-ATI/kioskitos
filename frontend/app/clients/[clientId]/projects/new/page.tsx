@@ -3,19 +3,20 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
-import { StageSelector } from "../../../../../components/StageSelector";
+import { StageModal } from "../../../../../components/StageModal";
 import { TagSelector } from "../../../../../components/TagSelector";
 import { ApiError } from "../../../../../services/apiError";
 import { getToken } from "../../../../../services/auth";
 import {
   createProject,
-  listStageNames,
   listTags,
+  stageDetails,
   STATUS_LABELS,
   type ProjectStatus,
+  type StageInput,
 } from "../../../../../services/projects";
 
 const optionalText = (max: number, label: string) =>
@@ -42,7 +43,8 @@ const projectSchema = z
     status: z.enum(Object.keys(STATUS_LABELS) as [ProjectStatus, ...ProjectStatus[]]),
     dueDate: z.string().transform((v) => v || undefined),
     hasStages: z.boolean(),
-    stages: z.array(z.string()),
+    // Each one is already validated by the stage dialog.
+    stages: z.array(z.custom<StageInput>()),
     tags: z.array(z.string()),
   })
   .superRefine((data, ctx) => {
@@ -83,12 +85,15 @@ function toErrorMessage(err: unknown) {
 
 const inputClass = "rounded-md border border-slate-300 px-2 py-1";
 
+/** Stage dialog of the form: closed, adding a stage, or editing the stage at that position. */
+type StageDialog = { kind: "closed" } | { kind: "adding" } | { kind: "editing"; index: number };
+
 function NewProjectForm() {
   const router = useRouter();
   const { clientId } = useParams<{ clientId: string }>();
 
   const [availableTags, setAvailableTags] = useState<string[]>([]);
-  const [availableStageNames, setAvailableStageNames] = useState<string[]>([]);
+  const [stageDialog, setStageDialog] = useState<StageDialog>({ kind: "closed" });
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const {
@@ -96,26 +101,49 @@ function NewProjectForm() {
     handleSubmit,
     reset,
     control,
-    formState: { errors, isSubmitting },
+    setValue,
+    formState: { errors, isSubmitting, isSubmitted },
   } = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(projectSchema),
     defaultValues: DEFAULT_VALUES,
   });
 
   const hasStages = useWatch({ control, name: "hasStages" });
+  const stages = useWatch({ control, name: "stages" });
+
+  // With cacheComponents, Next hides the page with <Activity> instead of unmounting it.
+  // Close the dialog when the page is hidden, so coming back starts clean.
+  useLayoutEffect(() => () => setStageDialog({ kind: "closed" }), []);
+
+  function setStages(next: StageInput[]) {
+    // After a failed submit, revalidate so "Agregá al menos una etapa." goes away.
+    setValue("stages", next, { shouldValidate: isSubmitted });
+  }
+
+  /** Keeps the stage in the form only; it is created together with the project. */
+  function saveStage(stage: StageInput) {
+    setStages(
+      stageDialog.kind === "editing"
+        ? stages.map((s, i) => (i === stageDialog.index ? stage : s))
+        : [...stages, stage],
+    );
+    setStageDialog({ kind: "closed" });
+  }
+
+  // A type can appear only once per project; the stage being edited may keep its own.
+  const unavailableStageNames = stages
+    .filter((_, i) => stageDialog.kind !== "editing" || i !== stageDialog.index)
+    .map((s) => s.stageName);
 
   useEffect(() => {
     if (!getToken()) {
       router.replace("/login");
       return;
     }
-    // Without the existing tags or stage names the user can still type new ones.
+    // Without the existing tags the user can still type new ones.
     listTags()
       .then((t) => setAvailableTags(t.map((tag) => tag.name)))
       .catch(() => setAvailableTags([]));
-    listStageNames()
-      .then((n) => setAvailableStageNames(n.map((stageName) => stageName.name)))
-      .catch(() => setAvailableStageNames([]));
   }, [router]);
 
   async function onSubmit(data: FormOutput) {
@@ -200,24 +228,68 @@ function NewProjectForm() {
         </label>
 
         {hasStages && (
-          <>
-            <Controller
-              control={control}
-              name="stages"
-              render={({ field }) => (
-                <StageSelector
-                  available={availableStageNames}
-                  value={field.value}
-                  onChange={field.onChange}
-                />
-              )}
-            />
+          <section aria-labelledby="stages-title" className="flex flex-col gap-2 text-sm">
+            <h2 id="stages-title" className="font-medium">
+              Etapas
+            </h2>
+            {stages.length > 0 ? (
+              <ol className="flex flex-col gap-2">
+                {stages.map((stage, index) => {
+                  const details = stageDetails(stage);
+                  return (
+                    <li
+                      // Types are unique within the project, so the name identifies the stage.
+                      key={stage.stageName.toLowerCase()}
+                      className="flex items-start justify-between gap-4 rounded-md border border-slate-300 p-3"
+                    >
+                      <div>
+                        {index + 1}. {stage.stageName}{" "}
+                        <span className="text-slate-500">({STATUS_LABELS[stage.status]})</span>
+                        {details.length > 0 && (
+                          <span className="block text-slate-500">{details.join(" · ")}</span>
+                        )}
+                        {stage.description && (
+                          <span className="block whitespace-pre-line">{stage.description}</span>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 gap-3">
+                        <button
+                          type="button"
+                          aria-label={`Editar la etapa ${stage.stageName}`}
+                          onClick={() => setStageDialog({ kind: "editing", index })}
+                          className="text-slate-600 hover:underline"
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Quitar la etapa ${stage.stageName}`}
+                          onClick={() => setStages(stages.filter((_, i) => i !== index))}
+                          className="text-red-700 hover:underline"
+                        >
+                          Quitar
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : (
+              <p className="text-slate-500">Todavía no agregaste etapas.</p>
+            )}
+            <button
+              type="button"
+              onClick={() => setStageDialog({ kind: "adding" })}
+              className="w-fit rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-100"
+            >
+              Agregar etapa
+            </button>
             {errors.stages && (
-              <p role="alert" className="text-sm text-red-700">
+              <p role="alert" className="text-red-700">
                 {errors.stages.message}
               </p>
             )}
-          </>
+          </section>
         )}
 
         <Controller
@@ -242,6 +314,16 @@ function NewProjectForm() {
           {isSubmitting ? "Creando…" : "Crear proyecto"}
         </button>
       </form>
+
+      {/* Outside the form: the dialog has its own form, and forms cannot be nested. */}
+      {stageDialog.kind !== "closed" && (
+        <StageModal
+          stage={stageDialog.kind === "editing" ? stages[stageDialog.index] : undefined}
+          unavailableStageNames={unavailableStageNames}
+          onSave={saveStage}
+          onClose={() => setStageDialog({ kind: "closed" })}
+        />
+      )}
     </main>
   );
 }

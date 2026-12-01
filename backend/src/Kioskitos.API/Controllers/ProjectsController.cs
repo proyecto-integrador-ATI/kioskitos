@@ -34,7 +34,7 @@ public sealed class ProjectsController(
             request.DueDate,
             request.Status,
             request.Tags ?? [],
-            request.Stages ?? []);
+            request.Stages?.Select(s => s.ToInput()).ToList() ?? []);
 
         var result = await createService.CreateAsync(userId, command, ct);
 
@@ -59,23 +59,14 @@ public sealed class ProjectsController(
     }
 
     [HttpPost("{id:guid}/stages")]
-    public async Task<ActionResult<StageDto>> AddStage(Guid id, AddStageRequest request, CancellationToken ct)
+    public async Task<ActionResult<StageDto>> AddStage(Guid id, StageRequest request, CancellationToken ct)
     {
         if (!User.TryGetUserId(out var userId))
         {
             return Unauthorized();
         }
 
-        var command = new AddStageCommand(
-            id,
-            request.StageName,
-            request.Description,
-            request.Status,
-            request.EstimatedHours,
-            request.DueDate,
-            request.HasDeliverable);
-
-        var result = await addStageService.AddAsync(userId, command, ct);
+        var result = await addStageService.AddAsync(userId, new AddStageCommand(id, request.ToInput()), ct);
 
         if (result.Succeeded)
         {

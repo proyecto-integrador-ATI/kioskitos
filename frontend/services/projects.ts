@@ -22,7 +22,21 @@ export type Tag = { id: string; name: string };
 
 export type StageName = { id: string; name: string };
 
-export type Stage = { id: string; name: string; status: ProjectStatus };
+export type Stage = {
+  id: string;
+  name: string; // name of its stage type
+  position: number; // order inside the project, starting at 0
+  description: string | null;
+  status: ProjectStatus;
+  estimatedHours: number | null;
+  dueDate: string | null; // "YYYY-MM-DD"
+  hasDeliverable: boolean;
+};
+
+/** Mirrors the backend limits (StageName.NameMaxLength, Stage.DescriptionMaxLength, Stage.EstimatedHoursMax). */
+export const STAGE_NAME_MAX_LENGTH = 100;
+export const STAGE_DESCRIPTION_MAX_LENGTH = 2000;
+export const STAGE_ESTIMATED_HOURS_MAX = 999_999.99;
 
 export type Project = {
   id: string;
@@ -54,7 +68,16 @@ export type CreateProjectInput = {
   dueDate?: string;
   status: ProjectStatus;
   tags: string[];
-  stages: string[]; // stage names in order; at least one when hasStages is true
+  stages: StageInput[]; // in order; at least one when hasStages is true, each type only once
+};
+
+export type StageInput = {
+  stageName: string; // an existing stage type is reused ignoring case; otherwise it is created
+  description?: string;
+  status: ProjectStatus;
+  estimatedHours?: number;
+  dueDate?: string; // "YYYY-MM-DD"
+  hasDeliverable: boolean;
 };
 
 const authHeaders = () => ({ Authorization: `Bearer ${getToken()}` });
@@ -69,6 +92,14 @@ export const createProject = (input: CreateProjectInput) =>
 export const getProject = (id: string) =>
   apiFetch<Project>(`/api/projects/${id}`, { headers: authHeaders() });
 
+/** Adds a stage at the end of a project with stages. 404 if the project is not the user's, 409 on conflicts. */
+export const addStage = (projectId: string, input: StageInput) =>
+  apiFetch<Stage>(`/api/projects/${projectId}/stages`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+
 export const listProjects = () =>
   apiFetch<ProjectListItem[]>("/api/projects", { headers: authHeaders() });
 
@@ -79,6 +110,19 @@ export const listTags = () => apiFetch<Tag[]>("/api/tags", { headers: authHeader
 
 export const listStageNames = () =>
   apiFetch<StageName[]>("/api/stage-names", { headers: authHeaders() });
+
+const hoursFormat = new Intl.NumberFormat("es-UY", { maximumFractionDigits: 2 });
+
+/** Optional details of a stage (saved or still in a form), only the ones that are filled. */
+export function stageDetails(
+  stage: Pick<StageInput, "hasDeliverable"> & { estimatedHours?: number | null; dueDate?: string | null },
+): string[] {
+  return [
+    stage.estimatedHours != null && `${hoursFormat.format(stage.estimatedHours)} h estimadas`,
+    stage.dueDate && `Entrega: ${formatDate(stage.dueDate)}`,
+    stage.hasDeliverable && "Con entregable",
+  ].filter((detail): detail is string => typeof detail === "string");
+}
 
 /** "2027-03-01" → "01/03/2027". Done by hand to avoid time zone shifts. */
 export function formatDate(date: string): string {

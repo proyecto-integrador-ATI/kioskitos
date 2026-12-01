@@ -2,15 +2,43 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { StageModal } from "../../../components/StageModal";
 import { ApiError } from "../../../services/apiError";
 import { getToken } from "../../../services/auth";
-import { formatDate, getProject, STATUS_LABELS, type Project } from "../../../services/projects";
+import {
+  addStage,
+  formatDate,
+  getProject,
+  stageDetails,
+  STATUS_LABELS,
+  type Project,
+  type Stage,
+  type StageInput,
+} from "../../../services/projects";
 
 type State =
   | { kind: "loading" }
   | { kind: "loaded"; project: Project }
   | { kind: "error"; message: string };
+
+const ADD_STAGE_ERRORS: Record<string, string> = {
+  project_not_found: "El proyecto ya no existe.",
+  project_without_stages: "Este proyecto no se organiza en etapas.",
+  stage_already_exists: "El proyecto ya tiene una etapa de ese tipo. Elegí otro.",
+  invalid_data: "Revisá los datos de la etapa.",
+};
+
+const ADD_STAGE_GENERIC_ERROR = "No pudimos agregar la etapa. Probá de nuevo.";
+
+function addStageErrorMessage(err: unknown) {
+  if (!(err instanceof ApiError)) return ADD_STAGE_GENERIC_ERROR;
+  const errorCode = err.problem?.errorCode;
+  if (errorCode && ADD_STAGE_ERRORS[errorCode]) return ADD_STAGE_ERRORS[errorCode];
+  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
+  if (err.status === 400) return ADD_STAGE_ERRORS.invalid_data;
+  return ADD_STAGE_GENERIC_ERROR;
+}
 
 function ProjectDetail() {
   const router = useRouter();
@@ -18,6 +46,40 @@ function ProjectDetail() {
   // The detail is reached from two lists; "from" says which one the back link returns to.
   const fromAllProjects = useSearchParams().get("from") === "projects";
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [addingStage, setAddingStage] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // With cacheComponents, Next hides the page with <Activity> instead of unmounting it.
+  // Close the dialog and drop the notice when the page is hidden, so coming back starts clean.
+  useLayoutEffect(
+    () => () => {
+      setAddingStage(false);
+      setNotice(null);
+    },
+    [],
+  );
+
+  /** Saves the stage from the dialog; returns the message to show in it when it fails. */
+  async function saveStage(projectId: string, input: StageInput) {
+    let stage: Stage;
+    try {
+      stage = await addStage(projectId, input);
+    } catch (err) {
+      return addStageErrorMessage(err);
+    }
+    onStageAdded(stage);
+  }
+
+  function onStageAdded(stage: Stage) {
+    setAddingStage(false);
+    setNotice(`Agregamos la etapa «${stage.name}».`);
+    // The backend puts it at the end, so appending keeps the order without reloading the project.
+    setState((current) =>
+      current.kind === "loaded"
+        ? { kind: "loaded", project: { ...current.project, stages: [...current.project.stages, stage] } }
+        : current,
+    );
+  }
 
   useEffect(() => {
     if (!getToken()) {
@@ -66,17 +128,41 @@ function ProjectDetail() {
         <dt className="font-medium">Fecha de entrega</dt>
         <dd>{project.dueDate ? formatDate(project.dueDate) : "Sin fecha"}</dd>
         <dt className="font-medium">Etapas</dt>
-        <dd>
+        <dd className="flex flex-col gap-2">
           {project.stages.length > 0 ? (
-            <ol className="list-decimal pl-5">
-              {project.stages.map((s) => (
-                <li key={s.id}>
-                  {s.name} <span className="text-slate-500">({STATUS_LABELS[s.status]})</span>
-                </li>
-              ))}
+            <ol className="flex list-decimal flex-col gap-2 pl-5">
+              {project.stages.map((s) => {
+                const details = stageDetails(s);
+                return (
+                  <li key={s.id}>
+                    {s.name} <span className="text-slate-500">({STATUS_LABELS[s.status]})</span>
+                    {details.length > 0 && (
+                      <span className="block text-slate-500">{details.join(" · ")}</span>
+                    )}
+                    {s.description && <span className="block whitespace-pre-line">{s.description}</span>}
+                  </li>
+                );
+              })}
             </ol>
           ) : (
             "Sin etapas"
+          )}
+          {project.hasStages && (
+            <button
+              type="button"
+              onClick={() => {
+                setNotice(null);
+                setAddingStage(true);
+              }}
+              className="w-fit rounded-full border border-green px-4 py-1 text-small font-medium text-green hover:bg-white"
+            >
+              Agregar etapa
+            </button>
+          )}
+          {notice && (
+            <p role="status" className="text-small text-green">
+              {notice}
+            </p>
           )}
         </dd>
         <dt className="font-medium">Etiquetas</dt>
@@ -88,6 +174,14 @@ function ProjectDetail() {
         <dt className="font-medium">Alcance</dt>
         <dd className="whitespace-pre-line">{project.scope ?? "—"}</dd>
       </dl>
+
+      {addingStage && (
+        <StageModal
+          unavailableStageNames={project.stages.map((s) => s.name)}
+          onSave={(input) => saveStage(project.id, input)}
+          onClose={() => setAddingStage(false)}
+        />
+      )}
     </main>
   );
 }

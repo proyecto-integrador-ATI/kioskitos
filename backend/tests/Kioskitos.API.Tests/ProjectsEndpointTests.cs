@@ -244,15 +244,70 @@ public sealed class ProjectsEndpointTests(KioskitosWebApplicationFactory factory
             clientId = _clientId,
             name = "Website",
             hasStages = true,
-            stages = new[] { "design", "Development" }
+            stages = new object[]
+            {
+                new
+                {
+                    stageName = "design",
+                    description = "Wireframes",
+                    status = "InProgress",
+                    estimatedHours = 12.5,
+                    dueDate = "2027-03-01",
+                    hasDeliverable = true
+                },
+                new { stageName = "Development" }
+            }
         });
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
         var stages = json.GetProperty("stages").EnumerateArray().ToList();
         Assert.Equal(["Design", "Development"], stages.Select(s => s.GetProperty("name").GetString()));
-        Assert.All(stages, s => Assert.Equal("Planning", s.GetProperty("status").GetString()));
+        Assert.Equal(["InProgress", "Planning"], stages.Select(s => s.GetProperty("status").GetString()));
+        Assert.Equal("Wireframes", stages[0].GetProperty("description").GetString());
+        Assert.Equal(12.5m, stages[0].GetProperty("estimatedHours").GetDecimal());
+        Assert.Equal("2027-03-01", stages[0].GetProperty("dueDate").GetString());
+        Assert.True(stages[0].GetProperty("hasDeliverable").GetBoolean());
+        Assert.False(stages[1].GetProperty("hasDeliverable").GetBoolean());
         Assert.Single(_stageNames.Added);
+    }
+
+    public static TheoryData<object, string> InvalidStageInProjectRequests => new()
+    {
+        { new object[] { new { description = "No type" } }, "Stages[0].StageName" },
+        { new object[] { new { stageName = "Design", status = "Unknown" } }, "$.stages[0].status" },
+        // The old shape (plain names) is not accepted anymore.
+        { new[] { "Design" }, "$.stages[0]" }
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidStageInProjectRequests))]
+    public async Task Create_WithInvalidStage_ReturnsBadRequestAndSavesNothing(object stages, string invalidField)
+    {
+        var response = await CreateClient(_user).PostAsJsonAsync(
+            "/api/projects", new { clientId = _clientId, name = "Website", hasStages = true, stages });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.Contains(invalidField, problem!.Errors.Keys);
+        Assert.Empty(_projects.Saved);
+    }
+
+    [Fact]
+    public async Task Create_WithStageHoursOutOfRange_ReturnsInvalidData()
+    {
+        var response = await CreateClient(_user).PostAsJsonAsync("/api/projects", new
+        {
+            clientId = _clientId,
+            name = "Website",
+            hasStages = true,
+            stages = new[] { new { stageName = "Design", estimatedHours = -1 } }
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal("invalid_data", problem!.Extensions["errorCode"]?.ToString());
+        Assert.Empty(_projects.Saved);
     }
 
     [Fact]
