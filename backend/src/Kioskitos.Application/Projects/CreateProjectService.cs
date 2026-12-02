@@ -1,3 +1,4 @@
+using Kioskitos.Application.Common;
 using Kioskitos.Application.StageNames;
 using Kioskitos.Application.Tags;
 using Kioskitos.Domain.Entities;
@@ -79,8 +80,8 @@ public sealed class CreateProjectService(
             command.DueDate,
             command.Status ?? ProjectStatus.Planning);
 
-        var projectTags = await ResolveByNameAsync(
-            Clean(command.TagNames),
+        var projectTags = await NameResolution.ResolveAsync(
+            NameResolution.Clean(command.TagNames),
             names => tags.FindByNamesAsync(userId, names, ct),
             name => new Tag(userId, name),
             tag => tags.AddAsync(tag, ct),
@@ -93,7 +94,7 @@ public sealed class CreateProjectService(
 
         // Stages keep the order in which they were sent. Validation already rejected repeated
         // types, so each stage gets the stage name resolved at its same position.
-        var projectStageNames = await ResolveByNameAsync(
+        var projectStageNames = await NameResolution.ResolveAsync(
             StageTypeNames(command),
             names => stageNames.FindByNamesAsync(userId, names, ct),
             name => new StageName(userId, name),
@@ -110,45 +111,6 @@ public sealed class CreateProjectService(
         return project;
     }
 
-    /// <summary>Reuses the user's existing entities with those names (ignoring case) and creates the missing ones.</summary>
-    private static async Task<IReadOnlyList<T>> ResolveByNameAsync<T>(
-        IReadOnlyList<string> names,
-        Func<IReadOnlyList<string>, Task<IReadOnlyList<T>>> findExisting,
-        Func<string, T> create,
-        Func<T, Task> add,
-        Func<T, string> nameOf)
-    {
-        if (names.Count == 0)
-        {
-            return [];
-        }
-
-        var existing = await findExisting(names);
-        var resolved = new List<T>(names.Count);
-
-        foreach (var name in names)
-        {
-            var entity = existing.FirstOrDefault(e =>
-                string.Equals(nameOf(e), name, StringComparison.OrdinalIgnoreCase));
-
-            if (entity is null)
-            {
-                entity = create(name);
-                await add(entity);
-            }
-
-            resolved.Add(entity);
-        }
-
-        return resolved;
-    }
-
-    /// <summary>Trims the names and drops repeated ones (ignoring case), keeping the first occurrence.</summary>
-    private static IReadOnlyList<string> Clean(IReadOnlyList<string> names) => names
-        .Select(n => n.Trim())
-        .Distinct(StringComparer.OrdinalIgnoreCase)
-        .ToList();
-
     private static bool IsValid(CreateProjectCommand command) =>
         command.ClientId != Guid.Empty
         && !string.IsNullOrWhiteSpace(command.Name)
@@ -157,7 +119,7 @@ public sealed class CreateProjectService(
         && FitsText(command.Objectives)
         && FitsText(command.Scope)
         && (command.Status is null || Enum.IsDefined(command.Status.Value))
-        && AreValidNames(command.TagNames, Tag.NameMaxLength)
+        && NameResolution.AreValid(command.TagNames, Tag.NameMaxLength)
         && AreValidStages(command);
 
     // With stages: at least one, each valid, without repeating types. Without stages: none (only the generic one).
@@ -165,14 +127,11 @@ public sealed class CreateProjectService(
         command.HasStages
             ? command.Stages.Count > 0
               && command.Stages.All(s => s.IsValid())
-              && Clean(StageTypeNames(command)).Count == command.Stages.Count
+              && NameResolution.Clean(StageTypeNames(command)).Count == command.Stages.Count
             : command.Stages.Count == 0;
 
     private static IReadOnlyList<string> StageTypeNames(CreateProjectCommand command) =>
         command.Stages.Select(s => s.StageName.Trim()).ToList();
-
-    private static bool AreValidNames(IReadOnlyList<string> names, int maxLength) =>
-        names.All(n => !string.IsNullOrWhiteSpace(n) && n.Trim().Length <= maxLength);
 
     private static bool FitsText(string? value) =>
         value is null || value.Trim().Length <= Project.TextMaxLength;

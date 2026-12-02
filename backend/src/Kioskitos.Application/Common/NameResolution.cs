@@ -40,4 +40,8 @@ internal static class NameResolution
 
         return resolved;
     }
+
+    /// <summary>True if every name is non-blank and fits <paramref name="maxLength"/> once trimmed.</summary>
+    public static bool AreValid(IReadOnlyList<string> names, int maxLength) =>
+        names.All(n => !string.IsNullOrWhiteSpace(n) && n.Trim().Length <= maxLength);
 }

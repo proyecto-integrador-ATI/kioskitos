@@ -19,6 +19,7 @@ public sealed class Project
     public ProjectStatus Status { get; private set; }
     public bool HasStages { get; private set; }
     public DateTime CreatedAt { get; private set; }
+    public DateTime? UpdatedAt { get; private set; }
     public DateOnly? DueDate { get; private set; }
 
     public IReadOnlyCollection<ProjectTag> Tags => _tags.AsReadOnly();
@@ -46,32 +47,11 @@ public sealed class Project
             throw new ArgumentException("The project must belong to a user.", nameof(userId));
         }
 
-        if (clientId == Guid.Empty)
-        {
-            throw new ArgumentException("The project must belong to a client.", nameof(clientId));
-        }
-
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            throw new ArgumentException("The project name is required.", nameof(name));
-        }
-
-        if (!Enum.IsDefined(status))
-        {
-            throw new ArgumentOutOfRangeException(nameof(status), status, "Invalid project status.");
-        }
-
         Id = Guid.NewGuid();
         UserId = userId;
-        ClientId = clientId;
-        Name = name.Trim();
-        Description = Normalize(description);
-        Objectives = Normalize(objectives);
-        Scope = Normalize(scope);
-        Status = status;
+        SetDetails(clientId, name, description, objectives, scope, status, dueDate);
         HasStages = hasStages;
         CreatedAt = DateTime.UtcNow;
-        DueDate = dueDate;
 
         if (!hasStages)
         {
@@ -124,6 +104,78 @@ public sealed class Project
         var stage = Stage.CreateNamed(Id, stageName, _stages.Count, details ?? StageDetails.Empty);
         _stages.Add(stage);
         return stage;
+    }
+
+    /// <summary>
+    /// Replaces the general data of the project. Stages are not touched, so the
+    /// execution records hanging from them stay as they are.
+    /// </summary>
+    public void UpdateDetails(
+        Guid clientId,
+        string name,
+        string? description,
+        string? objectives,
+        string? scope,
+        ProjectStatus status,
+        DateOnly? dueDate)
+    {
+        SetDetails(clientId, name, description, objectives, scope, status, dueDate);
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Leaves the project with exactly these tags. Kept tags are not re-added, so EF only
+    /// deletes the dropped rows and inserts the new ones.
+    /// </summary>
+    public void ReplaceTags(IReadOnlyCollection<Tag> tags)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+
+        // Checked before changing anything, so an invalid tag leaves the current ones untouched.
+        if (tags.Any(t => t.UserId != UserId))
+        {
+            throw new InvalidOperationException("The tag belongs to another user.");
+        }
+
+        _tags.RemoveAll(pt => tags.All(t => t.Id != pt.TagId));
+
+        foreach (var tag in tags)
+        {
+            AddTag(tag); // ignores tags the project already has
+        }
+    }
+
+    private void SetDetails(
+        Guid clientId,
+        string name,
+        string? description,
+        string? objectives,
+        string? scope,
+        ProjectStatus status,
+        DateOnly? dueDate)
+    {
+        if (clientId == Guid.Empty)
+        {
+            throw new ArgumentException("The project must belong to a client.", nameof(clientId));
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new ArgumentException("The project name is required.", nameof(name));
+        }
+
+        if (!Enum.IsDefined(status))
+        {
+            throw new ArgumentOutOfRangeException(nameof(status), status, "Invalid project status.");
+        }
+
+        ClientId = clientId;
+        Name = name.Trim();
+        Description = Normalize(description);
+        Objectives = Normalize(objectives);
+        Scope = Normalize(scope);
+        Status = status;
+        DueDate = dueDate;
     }
 
     private static string? Normalize(string? value) =>

@@ -30,6 +30,7 @@ const PROJECT = {
   status: "Planning",
   hasStages: false,
   createdAt: "2026-11-21T18:00:00Z",
+  updatedAt: null,
   dueDate: "2027-03-01",
   tags: [
     { id: "t1", name: "Branding" },
@@ -107,6 +108,31 @@ describe("ProjectPage", () => {
     expect(apiFetch).toHaveBeenCalledWith(
       "/api/projects/p1",
       expect.objectContaining({ headers: { Authorization: "Bearer jwt" } }),
+    );
+  });
+
+  it("links to the edit form", async () => {
+    localStorage.setItem("kioskitos_token", "jwt");
+    apiFetch.mockResolvedValueOnce(PROJECT);
+
+    render(<ProjectPage />);
+
+    expect(await screen.findByRole("link", { name: "Editar proyecto" })).toHaveAttribute(
+      "href",
+      "/projects/p1/edit",
+    );
+  });
+
+  it("keeps the origin list in the edit link", async () => {
+    localStorage.setItem("kioskitos_token", "jwt");
+    searchParams = new URLSearchParams("from=projects");
+    apiFetch.mockResolvedValueOnce(PROJECT);
+
+    render(<ProjectPage />);
+
+    expect(await screen.findByRole("link", { name: "Editar proyecto" })).toHaveAttribute(
+      "href",
+      "/projects/p1/edit?from=projects",
     );
   });
 
