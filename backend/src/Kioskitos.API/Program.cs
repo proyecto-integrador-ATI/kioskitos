@@ -14,6 +14,7 @@ using Kioskitos.Application.StageNames;
 using Kioskitos.Application.Tags;
 using System.Text.Json.Serialization;
 using Kioskitos.Application.Users;
+using Kioskitos.Application.ProjectTasks;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -33,6 +34,9 @@ builder.Services.AddScoped<DeleteClientService>();
 builder.Services.AddScoped<CreateProjectService>();
 builder.Services.AddScoped<ProjectQueryService>();
 builder.Services.AddScoped<AddStageService>();
+builder.Services.AddScoped<CreateProjectTaskService>();
+builder.Services.AddScoped<ProjectTaskQueryService>();
+builder.Services.AddScoped<UpdateProjectTaskService>();
 builder.Services.AddScoped<TagService>();
 builder.Services.AddScoped<StageNameService>();
 builder.Services.AddScoped<UserProfileService>();

@@ -12,6 +12,7 @@ using Kioskitos.Application.Clients;
 using Kioskitos.Application.Projects;
 using Kioskitos.Application.StageNames;
 using Kioskitos.Application.Tags;
+using Kioskitos.Application.ProjectTasks;
 
 namespace Kioskitos.Infrastructure;
 
@@ -53,6 +54,7 @@ public static class DependencyInjection
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<ITagRepository, TagRepository>();
         services.AddScoped<IStageNameRepository, StageNameRepository>();
+        services.AddScoped<IProjectTaskRepository, ProjectTaskRepository>();
 
         return services;
     }

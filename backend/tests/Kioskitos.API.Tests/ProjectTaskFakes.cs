@@ -1,0 +1,73 @@
+using Kioskitos.Application.ProjectTasks;
+using Kioskitos.Domain.Entities;
+
+namespace Kioskitos.API.Tests;
+
+/// <summary>
+/// In-memory task store. Added tasks are only visible after SaveChanges, like EF. Ownership is
+/// resolved through the projects of <paramref name="projects"/>, as the SQL joins do.
+/// </summary>
+internal sealed class InMemoryProjectTaskRepository(InMemoryProjectRepository? projects = null)
+    : IProjectTaskRepository
+{
+    private readonly List<ProjectTask> _pending = [];
+
+    public List<ProjectTask> Saved { get; } = [];
+    public int SaveChangesCalls { get; private set; }
+
+    /// <summary>When true, the next TrySaveChangesAsync fails as if another request had just saved the same tag.</summary>
+    public bool FailNextSaveWithNameConflict { get; set; }
+
+    public Task AddAsync(ProjectTask task, CancellationToken ct)
+    {
+        _pending.Add(task);
+        return Task.CompletedTask;
+    }
+
+    public Task<ProjectTask?> GetByIdAsync(Guid userId, Guid taskId, CancellationToken ct) =>
+        Task.FromResult(OwnedBy(userId).FirstOrDefault(t => t.Id == taskId));
+
+    // Saved tasks are the same instances, so changes to them are "tracked" already.
+    public Task<ProjectTask?> FindForUpdateAsync(Guid userId, Guid taskId, CancellationToken ct) =>
+        GetByIdAsync(userId, taskId, ct);
+
+    public Task<IReadOnlyList<ProjectTask>> ListByProjectAsync(
+        Guid userId, Guid projectId, ProjectStatus? status, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ProjectTask>>(OwnedBy(userId)
+            .Where(t => ProjectOf(t)!.Id == projectId && (status is null || t.Status == status))
+            .ToList());
+
+    public Task<IReadOnlyList<ProjectTask>> ListByStageAsync(
+        Guid userId, Guid stageId, ProjectStatus? status, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ProjectTask>>(OwnedBy(userId)
+            .Where(t => t.StageId == stageId && (status is null || t.Status == status))
+            .ToList());
+
+    private IEnumerable<ProjectTask> OwnedBy(Guid userId) =>
+        Saved.Where(t => ProjectOf(t)?.UserId == userId);
+
+    private Project? ProjectOf(ProjectTask task) =>
+        projects?.Saved.FirstOrDefault(p => p.Stages.Any(s => s.Id == task.StageId));
+
+    public Task SaveChangesAsync(CancellationToken ct)
+    {
+        SaveChangesCalls++;
+        Saved.AddRange(_pending);
+        _pending.Clear();
+        return Task.CompletedTask;
+    }
+
+    public async Task<bool> TrySaveChangesAsync(CancellationToken ct)
+    {
+        if (FailNextSaveWithNameConflict)
+        {
+            FailNextSaveWithNameConflict = false;
+            SaveChangesCalls++;
+            _pending.Clear();
+            return false;
+        }
+
+        await SaveChangesAsync(ct);
+        return true;
+    }
+}

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../../../services/apiError";
+import { setNotice, takeNotice } from "../../../services/notice";
 import ProjectPage from "./page";
 
 const replace = vi.fn();
@@ -67,8 +68,11 @@ function mockApi(project: object, post: () => Promise<unknown> = () => new Promi
 describe("ProjectPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The project comes from each test's mockResolvedValueOnce; the task list after it is empty.
+    apiFetch.mockResolvedValue([]);
     localStorage.clear();
     searchParams = new URLSearchParams();
+    takeNotice();
   });
 
   it("links back to all projects when opened from the projects list", async () => {
@@ -94,7 +98,7 @@ describe("ProjectPage", () => {
     render(<ProjectPage />);
 
     expect(await screen.findByRole("heading", { name: "Website" })).toBeInTheDocument();
-    expect(screen.getByText("Planificación")).toBeInTheDocument();
+    expect(screen.getByText("Planificación", { selector: "dd" })).toBeInTheDocument();
     expect(screen.getByText("01/03/2027")).toBeInTheDocument();
     expect(screen.getByText("Branding, Web")).toBeInTheDocument();
     expect(screen.getByText("Corporate site")).toBeInTheDocument();
@@ -120,9 +124,25 @@ describe("ProjectPage", () => {
 
     const items = await screen.findAllByRole("listitem");
     expect(items.map((li) => li.textContent)).toEqual([
-      "Diseño (Finalizado)",
-      "Desarrollo (Planificación)",
+      "Diseño (Finalizado) + Tarea",
+      "Desarrollo (Planificación) + Tarea",
     ]);
+    expect(screen.getByRole("link", { name: "Nueva tarea en Desarrollo" })).toHaveAttribute(
+      "href",
+      "/projects/p1/tasks/new?stageId=s2",
+    );
+    expect(screen.getByRole("link", { name: "Diseño" })).toHaveAttribute("href", "/projects/p1/stages/s1");
+  });
+
+  it("shows the project's tasks section", async () => {
+    localStorage.setItem("kioskitos_token", "jwt");
+    apiFetch.mockResolvedValueOnce(PROJECT);
+
+    render(<ProjectPage />);
+
+    expect(await screen.findByRole("heading", { name: "Tareas" })).toBeInTheDocument();
+    expect(await screen.findByText("Todavía no hay tareas.")).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith("/api/projects/p1/tasks", expect.anything());
   });
 
   it("shows the filled details of each stage", async () => {
@@ -239,5 +259,16 @@ describe("ProjectPage", () => {
     render(<ProjectPage />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("El proyecto no existe.");
+  });
+
+  it("links to create a task and shows the notice left by the new task page", async () => {
+    localStorage.setItem("kioskitos_token", "jwt");
+    setNotice('Creamos la tarea "Wireframes".');
+    apiFetch.mockResolvedValueOnce(PROJECT);
+
+    render(<ProjectPage />);
+
+    expect(await screen.findByRole("status")).toHaveTextContent('Creamos la tarea "Wireframes".');
+    expect(screen.getByRole("link", { name: "Nueva tarea" })).toHaveAttribute("href", "/projects/p1/tasks/new");
   });
 });
