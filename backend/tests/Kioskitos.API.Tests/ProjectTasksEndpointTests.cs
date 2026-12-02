@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -7,6 +8,8 @@ using Kioskitos.Application.ProjectTasks;
 using Kioskitos.Application.Tags;
 using Kioskitos.Domain.Entities;
 using Kioskitos.Infrastructure.Auth;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -208,6 +211,27 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
         Assert.Equal("Wireframes", task.Name);
     }
 
+    [Fact]
+    public async Task CreateAndUpdate_WithCommaDecimalCulture_ValidateEstimatedHours()
+    {
+        var project = SeedProject(_user.Id);
+        var client = CreateClient(_user, requestCulture: "es-UY");
+
+        var created = await client.PostAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks", new { name = "Wireframes", estimatedHours = 12.5m });
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var saved = Assert.Single(_tasks.Saved);
+        Assert.Equal(12.5m, saved.EstimatedHours);
+
+        var updated = await client.PutAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{saved.Id}",
+            new { name = "Wireframes", status = "Planning", estimatedHours = 10000m });
+
+        Assert.Equal(HttpStatusCode.BadRequest, updated.StatusCode);
+        Assert.Equal(12.5m, saved.EstimatedHours);
+    }
+
     private Project SeedProject(Guid userId, params string[] stageNames)
     {
         var project = new Project(userId, Guid.NewGuid(), "Website", null, null, null,
@@ -230,7 +254,9 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
         return task;
     }
 
-    private HttpClient CreateClient(User authenticatedUser)
+    // requestCulture runs every request under that culture. Setting it in the test is not enough:
+    // the test server does not flow the test's execution context (and its culture) into requests.
+    private HttpClient CreateClient(User authenticatedUser, string? requestCulture = null)
     {
         var client = _factory
             .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -238,6 +264,10 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
                 services.AddSingleton<IProjectRepository>(_projects);
                 services.AddSingleton<IProjectTaskRepository>(_tasks);
                 services.AddSingleton<ITagRepository>(new InMemoryTagRepository());
+                if (requestCulture is not null)
+                {
+                    services.AddSingleton<IStartupFilter>(new RequestCultureStartupFilter(requestCulture));
+                }
             }))
             .CreateClient();
         client.DefaultRequestHeaders.Authorization = Bearer(authenticatedUser);
@@ -248,5 +278,18 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
     {
         var jwtOptions = _factory.Services.GetRequiredService<IOptions<JwtOptions>>();
         return new AuthenticationHeaderValue("Bearer", new JwtTokenGenerator(jwtOptions).Generate(user));
+    }
+
+    private sealed class RequestCultureStartupFilter(string culture) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, nextMiddleware) =>
+            {
+                CultureInfo.CurrentCulture = new CultureInfo(culture);
+                await nextMiddleware(context);
+            });
+            next(app);
+        };
     }
 }

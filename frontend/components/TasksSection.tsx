@@ -69,7 +69,7 @@ export function TasksSection({ projectId, stages, stageId }: Props) {
     });
   }
 
-  const newTaskHref =`/projects/${projectId}/tasks/new${stageId ? `?stageId=${stageId}` : ""}`;
+  const newTaskHref = `/projects/${projectId}/tasks/new${stageId ? `?stageId=${stageId}` : ""}`;
 
   return (
     <section className="mt-8" aria-labelledby="tasks-heading">
