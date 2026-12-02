@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -7,6 +8,8 @@ using Kioskitos.Application.ProjectTasks;
 using Kioskitos.Application.Tags;
 using Kioskitos.Domain.Entities;
 using Kioskitos.Infrastructure.Auth;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -117,6 +120,118 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
         Assert.EndsWith($"/api/projects/{project.Id}/tasks/{saved.Id}", response.Headers.Location!.ToString());
     }
 
+    [Fact]
+    public async Task Update_WithoutJwt_ReturnsUnauthorized()
+    {
+        var response = await _factory.CreateClient().PutAsJsonAsync(
+            $"/api/projects/{Guid.NewGuid()}/tasks/{Guid.NewGuid()}", new { name = "Landing", status = "Planning" });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Update_ReturnsTheUpdatedTask()
+    {
+        var project = SeedProject(_user.Id, "Design", "Development");
+        var development = project.Stages.Single(s => s.StageName!.Name == "Development");
+        var task = await SeedTaskAsync(project.Stages.Single(s => s.StageName!.Name == "Design"),
+            "Wireframes", ProjectStatus.Planning);
+
+        var response = await CreateClient(_user).PutAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}",
+            new { stageId = development.Id, name = "Landing", status = "InReview", tags = new[] { "Web" } });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Landing", json.GetProperty("name").GetString());
+        Assert.Equal("InReview", json.GetProperty("status").GetString());
+        Assert.Equal(development.Id, json.GetProperty("stageId").GetGuid());
+        Assert.Equal("Web", json.GetProperty("tags")[0].GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Update_WithoutStatus_ReturnsBadRequest()
+    {
+        var project = SeedProject(_user.Id);
+        var task = await SeedTaskAsync(project.Stages.Single(), "Wireframes", ProjectStatus.Planning);
+
+        var response = await CreateClient(_user).PutAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}", new { name = "Landing" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Wireframes", task.Name);
+    }
+
+    [Fact]
+    public async Task Update_ToStageOfAnotherProject_ReturnsInvalidStage()
+    {
+        var project = SeedProject(_user.Id, "Design");
+        var otherProject = SeedProject(_user.Id, "Design");
+        var task = await SeedTaskAsync(project.Stages.Single(), "Wireframes", ProjectStatus.Planning);
+
+        var response = await CreateClient(_user).PutAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}",
+            new { stageId = otherProject.Stages.Single().Id, name = "Landing", status = "Planning" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_stage", problem.GetProperty("errorCode").GetString());
+    }
+
+    [Fact]
+    public async Task ChangeStatus_ReturnsTheTaskWithTheNewStatus()
+    {
+        var project = SeedProject(_user.Id);
+        var task = await SeedTaskAsync(project.Stages.Single(), "Wireframes", ProjectStatus.Planning);
+
+        var response = await CreateClient(_user).PatchAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}/status", new { status = "Finished" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Finished", json.GetProperty("status").GetString());
+        Assert.Equal("Wireframes", json.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task UpdateAndChangeStatus_OfAnotherUsersTask_ReturnNotFound()
+    {
+        var project = SeedProject(_otherUser.Id);
+        var task = await SeedTaskAsync(project.Stages.Single(), "Wireframes", ProjectStatus.Planning);
+        var client = CreateClient(_user);
+
+        var put = await client.PutAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}", new { name = "Landing", status = "Planning" });
+        var patch = await client.PatchAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}/status", new { status = "Finished" });
+
+        Assert.Equal(HttpStatusCode.NotFound, put.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, patch.StatusCode);
+        Assert.Equal(ProjectStatus.Planning, task.Status);
+        Assert.Equal("Wireframes", task.Name);
+    }
+
+    [Fact]
+    public async Task CreateAndUpdate_WithCommaDecimalCulture_ValidateEstimatedHours()
+    {
+        var project = SeedProject(_user.Id);
+        var client = CreateClient(_user, requestCulture: "es-UY");
+
+        var created = await client.PostAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks", new { name = "Wireframes", estimatedHours = 12.5m });
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var saved = Assert.Single(_tasks.Saved);
+        Assert.Equal(12.5m, saved.EstimatedHours);
+
+        var updated = await client.PutAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{saved.Id}",
+            new { name = "Wireframes", status = "Planning", estimatedHours = 10000m });
+
+        Assert.Equal(HttpStatusCode.BadRequest, updated.StatusCode);
+        Assert.Equal(12.5m, saved.EstimatedHours);
+    }
+
     private Project SeedProject(Guid userId, params string[] stageNames)
     {
         var project = new Project(userId, Guid.NewGuid(), "Website", null, null, null,
@@ -139,7 +254,9 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
         return task;
     }
 
-    private HttpClient CreateClient(User authenticatedUser)
+    // requestCulture runs every request under that culture. Setting it in the test is not enough:
+    // the test server does not flow the test's execution context (and its culture) into requests.
+    private HttpClient CreateClient(User authenticatedUser, string? requestCulture = null)
     {
         var client = _factory
             .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -147,6 +264,10 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
                 services.AddSingleton<IProjectRepository>(_projects);
                 services.AddSingleton<IProjectTaskRepository>(_tasks);
                 services.AddSingleton<ITagRepository>(new InMemoryTagRepository());
+                if (requestCulture is not null)
+                {
+                    services.AddSingleton<IStartupFilter>(new RequestCultureStartupFilter(requestCulture));
+                }
             }))
             .CreateClient();
         client.DefaultRequestHeaders.Authorization = Bearer(authenticatedUser);
@@ -157,5 +278,18 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
     {
         var jwtOptions = _factory.Services.GetRequiredService<IOptions<JwtOptions>>();
         return new AuthenticationHeaderValue("Bearer", new JwtTokenGenerator(jwtOptions).Generate(user));
+    }
+
+    private sealed class RequestCultureStartupFilter(string culture) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, nextMiddleware) =>
+            {
+                CultureInfo.CurrentCulture = new CultureInfo(culture);
+                await nextMiddleware(context);
+            });
+            next(app);
+        };
     }
 }

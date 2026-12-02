@@ -13,6 +13,9 @@ public sealed class ProjectTaskRepository(AppDbContext db) : IProjectTaskReposit
     public Task<ProjectTask?> GetByIdAsync(Guid userId, Guid taskId, CancellationToken ct) =>
         OwnedBy(userId).FirstOrDefaultAsync(t => t.Id == taskId, ct);
 
+    public Task<ProjectTask?> FindForUpdateAsync(Guid userId, Guid taskId, CancellationToken ct) =>
+        OwnedBy(userId, tracked: true).FirstOrDefaultAsync(t => t.Id == taskId, ct);
+
     public async Task<IReadOnlyList<ProjectTask>> ListByProjectAsync(
         Guid userId, Guid projectId, ProjectStatus? status, CancellationToken ct) =>
         await WithStatus(OwnedBy(userId, projectId), status).ToListAsync(ct);
@@ -43,10 +46,9 @@ public sealed class ProjectTaskRepository(AppDbContext db) : IProjectTaskReposit
     }
 
     // A task has no user of its own: ownership comes from the project of its stage.
-    // Read-only queries: no tracking needed.
-    private IQueryable<ProjectTask> OwnedBy(Guid userId, Guid? projectId = null) =>
-        db.Tasks
-            .AsNoTracking()
+    // Only updates need tracking; the rest are read-only queries.
+    private IQueryable<ProjectTask> OwnedBy(Guid userId, Guid? projectId = null, bool tracked = false) =>
+        (tracked ? db.Tasks : db.Tasks.AsNoTracking())
             .Include(t => t.Tags)
             .ThenInclude(tt => tt.Tag)
             .Where(t => db.Stages.Any(s =>

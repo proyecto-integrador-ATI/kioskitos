@@ -10,6 +10,12 @@ public interface IProjectTaskRepository
     /// <summary>Returns the task with its tags, only if its project belongs to the user.</summary>
     Task<ProjectTask?> GetByIdAsync(Guid userId, Guid taskId, CancellationToken ct);
 
+    /// <summary>
+    /// Like <see cref="GetByIdAsync"/>, but tracked, so the changes made to the task and its tags
+    /// are saved by the next SaveChanges.
+    /// </summary>
+    Task<ProjectTask?> FindForUpdateAsync(Guid userId, Guid taskId, CancellationToken ct);
+
     /// <summary>Returns the tasks of every stage of the user's project, with their tags, optionally only those in a status.</summary>
     Task<IReadOnlyList<ProjectTask>> ListByProjectAsync(
         Guid userId, Guid projectId, ProjectStatus? status, CancellationToken ct);

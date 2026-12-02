@@ -77,3 +77,20 @@ export function formatHours(task: Pick<ProjectTask, "estimatedHours" | "loggedHo
   const estimated = task.estimatedHours === null ? "Sin estimar" : `${task.estimatedHours} h estimadas`;
   return `${estimated} / ${task.loggedHours} h registradas`;
 }
+/** Same fields as when creating; logged hours are never sent, they come from time logging. */
+export type UpdateTaskInput = CreateTaskInput;
+
+export const updateTask = (projectId: string, taskId: string, input: UpdateTaskInput) =>
+  apiFetch<ProjectTask>(`/api/projects/${projectId}/tasks/${taskId}`, {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+
+/** Changes only the status, for the quick selector of the lists. */
+export const changeTaskStatus = (projectId: string, taskId: string, status: ProjectStatus) =>
+  apiFetch<ProjectTask>(`/api/projects/${projectId}/tasks/${taskId}/status`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify({ status }),
+  });

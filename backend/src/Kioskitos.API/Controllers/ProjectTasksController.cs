@@ -11,7 +11,8 @@ namespace Kioskitos.API.Controllers;
 [Route("api/projects/{projectId:guid}/tasks")]
 public sealed class ProjectTasksController(
     CreateProjectTaskService createService,
-    ProjectTaskQueryService queryService) : ControllerBase
+    ProjectTaskQueryService queryService,
+    UpdateProjectTaskService updateService) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<ProjectTaskSummaryDto>>> List(
@@ -96,12 +97,75 @@ public sealed class ProjectTasksController(
         };
     }
 
-    private ProblemDetails TaskProblem(int status, string errorCode, string detail)
+    [HttpPut("{taskId:guid}")]
+    public async Task<ActionResult<ProjectTaskDto>> Update(
+        Guid projectId, Guid taskId, UpdateProjectTaskRequest request, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var command = new UpdateProjectTaskCommand(
+            request.StageId,
+            request.Name,
+            request.Description,
+            request.Status!.Value,
+            request.EstimatedHours,
+            request.DueDate,
+            request.HasDeliverable,
+            request.Comments,
+            request.Tags ?? []);
+
+        var result = await updateService.UpdateAsync(userId, projectId, taskId, command, ct);
+        return UpdateResponse(result);
+    }
+
+    [HttpPatch("{taskId:guid}/status")]
+    public async Task<ActionResult<ProjectTaskDto>> ChangeStatus(
+        Guid projectId, Guid taskId, ChangeProjectTaskStatusRequest request, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await updateService.ChangeStatusAsync(userId, projectId, taskId, request.Status!.Value, ct);
+        return UpdateResponse(result);
+    }
+
+    private ActionResult<ProjectTaskDto> UpdateResponse(UpdateProjectTaskResult result)
+    {
+        const string title = "Could not update the task";
+
+        return result.Error switch
+        {
+            null => Ok(result.Task),
+            UpdateProjectTaskError.TaskNotFound => NotFound(TaskProblem(
+                StatusCodes.Status404NotFound,
+                "task_not_found",
+                "The task does not exist.",
+                title)),
+            UpdateProjectTaskError.InvalidStage => BadRequest(TaskProblem(
+                StatusCodes.Status400BadRequest,
+                "invalid_stage",
+                "Tasks can only move to another stage of the same project; projects without stages take none.",
+                title)),
+            _ => BadRequest(TaskProblem(
+                StatusCodes.Status400BadRequest,
+                "invalid_data",
+                "The task data is invalid. Check the name, the text lengths, the hours, the status and the tags.",
+                title))
+        };
+    }
+
+    private ProblemDetails TaskProblem(
+        int status, string errorCode, string detail, string title = "Could not create the task")
     {
         var problem = new ProblemDetails
         {
             Status = status,
-            Title = "Could not create the task",
+            Title = title,
             Detail = detail,
             Instance = HttpContext.Request.Path
         };

@@ -27,6 +27,10 @@ internal sealed class InMemoryProjectTaskRepository(InMemoryProjectRepository? p
     public Task<ProjectTask?> GetByIdAsync(Guid userId, Guid taskId, CancellationToken ct) =>
         Task.FromResult(OwnedBy(userId).FirstOrDefault(t => t.Id == taskId));
 
+    // Saved tasks are the same instances, so changes to them are "tracked" already.
+    public Task<ProjectTask?> FindForUpdateAsync(Guid userId, Guid taskId, CancellationToken ct) =>
+        GetByIdAsync(userId, taskId, ct);
+
     public Task<IReadOnlyList<ProjectTask>> ListByProjectAsync(
         Guid userId, Guid projectId, ProjectStatus? status, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ProjectTask>>(OwnedBy(userId)

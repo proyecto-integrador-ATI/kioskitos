@@ -52,7 +52,7 @@ public sealed class CreateProjectTaskService(
             return CreateProjectTaskResult.Failure(CreateProjectTaskError.ProjectNotFound);
         }
 
-        var stage = FindStage(project, command.StageId);
+        var stage = ProjectTaskRules.FindStage(project, command.StageId);
         if (stage is null)
         {
             return CreateProjectTaskResult.Failure(CreateProjectTaskError.InvalidStage);
@@ -69,18 +69,6 @@ public sealed class CreateProjectTaskService(
         }
 
         return CreateProjectTaskResult.Success(task.ToDto(project.Id, stage));
-    }
-
-    // With stages the user must pick one of the project's named stages.
-    // Without stages the task goes to the generic stage, which the user never sees.
-    private static Stage? FindStage(Project project, Guid? stageId)
-    {
-        if (project.HasStages)
-        {
-            return project.Stages.FirstOrDefault(s => s.Id == stageId && !s.IsGeneric);
-        }
-
-        return stageId is null ? project.Stages.FirstOrDefault(s => s.IsGeneric) : null;
     }
 
     /// <summary>Creates the task with its tags and adds everything to the unit of work, without saving.</summary>
@@ -116,14 +104,11 @@ public sealed class CreateProjectTaskService(
 
     private static bool IsValid(CreateProjectTaskCommand command) =>
         command.ProjectId != Guid.Empty
-        && !string.IsNullOrWhiteSpace(command.Name)
-        && command.Name.Trim().Length <= ProjectTask.NameMaxLength
-        && FitsText(command.Description)
-        && FitsText(command.Comments)
-        && command.EstimatedHours is null or (>= 0 and <= ProjectTask.MaxHours)
-        && (command.Status is null || Enum.IsDefined(command.Status.Value))
-        && command.TagNames.All(n => !string.IsNullOrWhiteSpace(n) && n.Trim().Length <= Tag.NameMaxLength);
-
-    private static bool FitsText(string? value) =>
-        value is null || value.Trim().Length <= ProjectTask.TextMaxLength;
+        && ProjectTaskRules.IsValid(
+            command.Name,
+            command.Description,
+            command.Comments,
+            command.EstimatedHours,
+            command.Status,
+            command.TagNames);
 }
