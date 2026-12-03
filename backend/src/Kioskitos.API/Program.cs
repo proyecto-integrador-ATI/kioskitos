@@ -15,6 +15,10 @@ using Kioskitos.Application.Tags;
 using System.Text.Json.Serialization;
 using Kioskitos.Application.Users;
 using Kioskitos.Application.ProjectTasks;
+using Kioskitos.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Cors.Infrastructure;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -94,10 +98,33 @@ builder.Services
 
 builder.Services.AddAuthorization();
 
-builder.Services.AddCors(options => options.AddPolicy("Frontend", policy => policy
-    .WithOrigins(builder.Configuration["FrontendUrl"] ?? "http://localhost:3000")
-    .AllowAnyHeader()
-    .AllowAnyMethod()));
+// FrontendUrl accepts several origins separated by commas (e.g. the Amplify URL and a custom
+// domain). It is read lazily so configuration added by tests or the host is taken into account.
+builder.Services.AddCors();
+builder.Services
+    .AddOptions<CorsOptions>()
+    .Configure<IConfiguration>((options, configuration) =>
+    {
+        var frontendUrl = configuration["FrontendUrl"];
+        var origins = string.IsNullOrWhiteSpace(frontendUrl)
+            ? new[] { "http://localhost:3000" }
+            : frontendUrl.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        options.AddPolicy("Frontend", policy => policy
+            .WithOrigins(origins)
+            .AllowAnyHeader()
+            .AllowAnyMethod());
+    });
+
+// In AWS the load balancer terminates HTTPS and forwards plain HTTP, adding X-Forwarded-* headers.
+// Its IP is not fixed, so the known proxy lists are cleared; the instances only accept traffic
+// from the load balancer, so no one else can set these headers.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 builder.Services.AddSwaggerGen(options =>
 {
@@ -110,6 +137,16 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 var app = builder.Build();
+
+// The production database starts empty and only the API can reach it, so the API applies
+// pending migrations itself. Off by default so tests and dotnet ef keep control locally.
+if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+}
+
+app.UseForwardedHeaders();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 if (app.Environment.IsDevelopment())
