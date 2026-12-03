@@ -56,11 +56,12 @@ const PROJECT_WITH_STAGES = {
   stages: [stage({ id: "s1", name: "Diseño", status: "Finished" })],
 };
 
-/** Answers the project detail and the stage names; hands every POST to `post`. */
+/** Answers the project detail, its (empty) task list and the stage names; hands every POST to `post`. */
 function mockApi(project: object, post: () => Promise<unknown> = () => new Promise(() => {})) {
   apiFetch.mockImplementation((url: string, init?: RequestInit) => {
     if (init?.method === "POST") return post();
     if (url === "/api/stage-names") return Promise.resolve([{ id: "n1", name: "Diseño" }]);
+    if (url === "/api/projects/p1/tasks") return Promise.resolve([]);
     return Promise.resolve(project);
   });
 }
@@ -200,8 +201,8 @@ describe("ProjectPage", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Agregamos la etapa «Desarrollo».");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Diseño (Finalizado)",
-      "Desarrollo (Planificación)8 h estimadas",
+      "Diseño (Finalizado) + Tarea",
+      "Desarrollo (Planificación) + Tarea8 h estimadas",
     ]);
     expect(apiFetch).toHaveBeenCalledWith(
       "/api/projects/p1/stages",

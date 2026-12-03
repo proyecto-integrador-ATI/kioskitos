@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../services/apiError";
+import type { Stage } from "../services/projects";
 import { TasksSection } from "./TasksSection";
 
 const apiFetch = vi.fn();
@@ -25,9 +26,18 @@ const task = (overrides: Record<string, unknown>) => ({
   ...overrides,
 });
 
+const stage = (overrides: Pick<Stage, "id" | "name" | "position">): Stage => ({
+  description: null,
+  status: "Planning",
+  estimatedHours: null,
+  dueDate: null,
+  hasDeliverable: false,
+  ...overrides,
+});
+
 const STAGES = [
-  { id: "s1", name: "Diseño", status: "Planning" as const },
-  { id: "s2", name: "Desarrollo", status: "Planning" as const },
+  stage({ id: "s1", name: "Diseño", position: 0 }),
+  stage({ id: "s2", name: "Desarrollo", position: 1 }),
 ];
 
 describe("TasksSection", () => {
