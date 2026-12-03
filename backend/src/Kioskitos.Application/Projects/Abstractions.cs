@@ -9,6 +9,12 @@ public interface IProjectRepository
     /// <summary>Returns the project with its tags, only if it belongs to the user.</summary>
     Task<Project?> GetByIdAsync(Guid userId, Guid projectId, CancellationToken ct);
 
+    /// <summary>
+    /// Like <see cref="GetByIdAsync"/>, but the project and its stages are tracked so the changes
+    /// made to them are persisted by the next SaveChanges. Use it only to modify the project.
+    /// </summary>
+    Task<Project?> GetForUpdateAsync(Guid userId, Guid projectId, CancellationToken ct);
+
     /// <summary>Returns the user's projects for a client, with their tags.</summary>
     Task<IReadOnlyList<Project>> ListByClientAsync(Guid userId, Guid clientId, CancellationToken ct);
 

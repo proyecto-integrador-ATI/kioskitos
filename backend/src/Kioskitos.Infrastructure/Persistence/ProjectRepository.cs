@@ -17,6 +17,16 @@ public sealed class ProjectRepository(AppDbContext db) : IProjectRepository
             .AsSplitQuery() // avoids multiplying tag rows by stage rows
             .FirstOrDefaultAsync(p => p.Id == projectId && p.UserId == userId, ct);
 
+    // Tracked on purpose: a stage added to the loaded project is detected and inserted by SaveChanges.
+    public Task<Project?> GetForUpdateAsync(Guid userId, Guid projectId, CancellationToken ct) =>
+        db.Projects
+            .Include(p => p.Tags)
+            .ThenInclude(pt => pt.Tag)
+            .Include(p => p.Stages)
+            .ThenInclude(s => s.StageName)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(p => p.Id == projectId && p.UserId == userId, ct);
+
     public async Task<IReadOnlyList<Project>> ListByClientAsync(
         Guid userId, Guid clientId, CancellationToken ct) =>
         await WithTags()

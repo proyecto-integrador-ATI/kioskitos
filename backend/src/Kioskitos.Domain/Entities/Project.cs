@@ -99,9 +99,10 @@ public sealed class Project
 
     /// <summary>
     /// Adds a named stage at the end. Only for projects with stages; the name must be of the
-    /// same user and cannot be repeated in the project.
+    /// same user and cannot be repeated in the project. Without <paramref name="details"/> the
+    /// stage starts in planning with every optional field empty.
     /// </summary>
-    public Stage AddStage(StageName stageName)
+    public Stage AddStage(StageName stageName, StageDetails? details = null)
     {
         ArgumentNullException.ThrowIfNull(stageName);
 
@@ -120,7 +121,7 @@ public sealed class Project
             throw new InvalidOperationException("The project already has a stage with that name.");
         }
 
-        var stage = Stage.CreateNamed(Id, stageName, _stages.Count);
+        var stage = Stage.CreateNamed(Id, stageName, _stages.Count, details ?? StageDetails.Empty);
         _stages.Add(stage);
         return stage;
     }

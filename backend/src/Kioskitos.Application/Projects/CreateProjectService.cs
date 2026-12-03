@@ -14,7 +14,8 @@ public sealed record CreateProjectCommand(
     DateOnly? DueDate,
     ProjectStatus? Status,
     IReadOnlyList<string> TagNames,
-    IReadOnlyList<string> StageNames);
+    // In order. Required (at least one) when HasStages is true; each type can appear only once.
+    IReadOnlyList<StageInput> Stages);
 
 public enum CreateProjectError
 {
@@ -90,17 +91,18 @@ public sealed class CreateProjectService(
             project.AddTag(tag);
         }
 
-        // Stages keep the order in which they were sent.
+        // Stages keep the order in which they were sent. Validation already rejected repeated
+        // types, so each stage gets the stage name resolved at its same position.
         var projectStageNames = await ResolveByNameAsync(
-            Clean(command.StageNames),
+            StageTypeNames(command),
             names => stageNames.FindByNamesAsync(userId, names, ct),
             name => new StageName(userId, name),
             stageName => stageNames.AddAsync(stageName, ct),
             stageName => stageName.Name);
 
-        foreach (var stageName in projectStageNames)
+        foreach (var (stage, stageName) in command.Stages.Zip(projectStageNames))
         {
-            project.AddStage(stageName);
+            project.AddStage(stageName, stage.ToDetails());
         }
 
         await projects.AddAsync(project, ct);
@@ -158,13 +160,16 @@ public sealed class CreateProjectService(
         && AreValidNames(command.TagNames, Tag.NameMaxLength)
         && AreValidStages(command);
 
-    // With stages: at least one, without repeating names. Without stages: none (only the generic one).
+    // With stages: at least one, each valid, without repeating types. Without stages: none (only the generic one).
     private static bool AreValidStages(CreateProjectCommand command) =>
         command.HasStages
-            ? command.StageNames.Count > 0
-              && AreValidNames(command.StageNames, StageName.NameMaxLength)
-              && Clean(command.StageNames).Count == command.StageNames.Count
-            : command.StageNames.Count == 0;
+            ? command.Stages.Count > 0
+              && command.Stages.All(s => s.IsValid())
+              && Clean(StageTypeNames(command)).Count == command.Stages.Count
+            : command.Stages.Count == 0;
+
+    private static IReadOnlyList<string> StageTypeNames(CreateProjectCommand command) =>
+        command.Stages.Select(s => s.StageName.Trim()).ToList();
 
     private static bool AreValidNames(IReadOnlyList<string> names, int maxLength) =>
         names.All(n => !string.IsNullOrWhiteSpace(n) && n.Trim().Length <= maxLength);
