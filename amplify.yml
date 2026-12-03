@@ -1,0 +1,26 @@
+# AWS Amplify Hosting build for the Next.js frontend. The repo is a monorepo, so the app lives
+# in frontend/ and the Amplify app needs the environment variable AMPLIFY_MONOREPO_APP_ROOT=frontend.
+#
+# NEXT_PUBLIC_API_URL and NEXT_PUBLIC_GOOGLE_CLIENT_ID are set in the Amplify console, not here:
+# Next.js bakes them into the bundle at build time, so they must exist before the first build.
+version: 1
+applications:
+  - appRoot: frontend
+    frontend:
+      phases:
+        preBuild:
+          commands:
+            # Same Node version as local development and CI (frontend/.nvmrc).
+            - nvm install
+            - npm ci
+        build:
+          commands:
+            - npm run build
+      artifacts:
+        baseDirectory: .next
+        files:
+          - "**/*"
+      cache:
+        paths:
+          - .next/cache/**/*
+          - node_modules/**/*

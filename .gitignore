@@ -28,3 +28,6 @@ TestResults/
 Thumbs.db
 # Personal Claude Code instructions
 CLAUDE.local.md
+
+# Deployment bundles (scripts/package-backend.sh)
+dist/

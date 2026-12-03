@@ -94,6 +94,39 @@ jobs:
           NEXT_PUBLIC_GOOGLE_CLIENT_ID: ci-placeholder
         run: npm run build
 
+  infra:
+    name: infra
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install cfn-lint
+        run: pip install "cfn-lint>=1,<2"
+
+      - name: Lint CloudFormation templates
+        run: cfn-lint infra/*.yaml
+
+      # The zip that is uploaded to Elastic Beanstalk by hand ("Upload and deploy"). The deploy
+      # itself stays manual because AWS Academy credentials expire with each lab session.
+      - name: Package backend
+        id: package
+        run: echo "bundle=$(bash scripts/package-backend.sh)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload backend bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: kioskitos-backend
+          path: ${{ steps.package.outputs.bundle }}
+          if-no-files-found: error
+          retention-days: 7
+
   docker-build:
     name: docker-build
     runs-on: ubuntu-latest
@@ -112,6 +145,7 @@ jobs:
           --tag kioskitos-frontend:ci
           --file frontend/Dockerfile
           --build-arg NEXT_PUBLIC_API_URL=http://localhost:8080
+          --build-arg NEXT_PUBLIC_GOOGLE_CLIENT_ID=ci-placeholder
           frontend
 
       - name: Scan backend image with Trivy
