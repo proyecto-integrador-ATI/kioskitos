@@ -25,4 +25,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /app/publish .
+
+# The aspnet image ships a non-root "app" user. Port 8080 does not need root.
+USER $APP_UID
 ENTRYPOINT ["dotnet", "Kioskitos.API.dll"]
