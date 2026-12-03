@@ -28,6 +28,9 @@ services:
       Jwt__Key: ${Jwt__Key}
       Jwt__Issuer: ${Jwt__Issuer}
       Jwt__Audience: ${Jwt__Audience}
+      FrontendUrl: ${FrontendUrl:-http://localhost:3000}
+      # Same as production: the API applies pending migrations when it starts.
+      Database__MigrateOnStartup: "true"
       ConnectionStrings__Default: Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
     ports:
       - "${BACKEND_PORT}:8080"
