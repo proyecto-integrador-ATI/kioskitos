@@ -1,4 +1,5 @@
 import { apiFetch } from "./api";
+import { ApiError } from "./apiError";
 import { getToken } from "./auth";
 import type { ProjectStatus, Tag } from "./projects";
 
@@ -55,7 +56,24 @@ export const createTask = (projectId: string, input: CreateTaskInput) =>
     body: JSON.stringify(input),
   });
 
-const statusQuery = (status?: ProjectStatus) => (status ? `?status=${status}` : "");
+const CREATE_ERROR_MESSAGES: Record<string, string> = {
+  project_not_found: "El proyecto no existe.",
+  invalid_stage: "Elegí una etapa del proyecto.",
+  invalid_data: "Revisá los datos de la tarea.",
+};
+
+/** Spanish message for a failed createTask. */
+export function createTaskErrorMessage(err: unknown): string {
+  const fallback = "No pudimos crear la tarea. Probá de nuevo.";
+  if (!(err instanceof ApiError)) return fallback;
+  const errorCode = err.problem?.errorCode;
+  if (errorCode && CREATE_ERROR_MESSAGES[errorCode]) return CREATE_ERROR_MESSAGES[errorCode];
+  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
+  if (err.status === 400) return CREATE_ERROR_MESSAGES.invalid_data;
+  return fallback;
+}
+
+const statusQuery =(status?: ProjectStatus) => (status ? `?status=${status}` : "");
 
 /** Tasks of every stage of the project, sorted by due date and then by creation date. */
 export const listProjectTasks = (projectId: string, status?: ProjectStatus) =>
@@ -72,11 +90,24 @@ export const listStageTasks = (projectId: string, stageId: string, status?: Proj
 export const getTask = (projectId: string, taskId: string) =>
   apiFetch<ProjectTask>(`/api/projects/${projectId}/tasks/${taskId}`, { headers: authHeaders() });
 
-/** "4 estimadas / 0 registradas"; estimated hours are optional. */
+/** "6 h estimadas · 2 h registradas"; estimated hours are optional. */
 export function formatHours(task: Pick<ProjectTask, "estimatedHours" | "loggedHours">): string {
   const estimated = task.estimatedHours === null ? "Sin estimar" : `${task.estimatedHours} h estimadas`;
-  return `${estimated} / ${task.loggedHours} h registradas`;
+  return `${estimated} · ${task.loggedHours} h registradas`;
 }
+
+/** Second line of a task post-it inside a stage: "6 h · Con entregable". */
+export function taskSummary(task: Pick<ProjectTask, "estimatedHours" | "hasDeliverable">): string {
+  const details = [
+    task.estimatedHours !== null && `${task.estimatedHours} h`,
+    task.hasDeliverable && "Con entregable",
+  ].filter((d): d is string => typeof d === "string");
+  return details.length > 0 ? details.join(" · ") : "Sin estimar";
+}
+
+/** Finished and discarded tasks are no longer pending. */
+export const isPending = (task: Pick<ProjectTask, "status">) =>
+  task.status !== "Finished" && task.status !== "Discarded";
 /** Same fields as when creating; logged hours are never sent, they come from time logging. */
 export type UpdateTaskInput = CreateTaskInput;
 

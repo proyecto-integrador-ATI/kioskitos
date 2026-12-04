@@ -3,6 +3,7 @@
 import { GoogleLogin, GoogleOAuthProvider } from "@react-oauth/google";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Logo } from "../../components/Logo";
 import { apiFetch } from "../../services/api";
 import { getToken, saveToken } from "../../services/auth";
 
@@ -36,16 +37,12 @@ export default function LoginPage() {
   return (
     <GoogleOAuthProvider clientId={process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? ""}>
       <main className="flex min-h-screen flex-1 flex-col md:flex-row">
-        <section className="flex min-w-0 flex-1 flex-col items-start md:basis-0 justify-center gap-[10px] bg-green px-8 py-16 md:px-[72px]">
-          <div className="border-[5px] border-red bg-cream px-[10px]">
-            <p className="text-header1 text-blue">KIOSKITOS</p>
-          </div>
-          <p className="max-w-[374px] text-special-header text-ash">
-            Ordená todos tus proyectos en un solo lugar
-          </p>
+        <section className="flex min-w-0 flex-1 flex-col items-start justify-center gap-[10px] bg-green px-8 py-16 md:basis-0 md:px-[72px]">
+          <Logo className="max-w-full" />
+          <p className="max-w-[374px] text-display text-ash">Ordená todos tus proyectos en un solo lugar</p>
         </section>
 
-        <section className="flex min-w-0 flex-1 items-center md:basis-0 justify-center bg-ash p-6">
+        <section className="flex min-w-0 flex-1 items-center justify-center bg-ash p-6 md:basis-0">
           <div className="flex max-w-full flex-col items-center gap-[10px] rounded-[20px] border border-green p-3 text-green">
             <div className="flex flex-col items-center gap-[10px] px-6 py-3 text-center md:whitespace-nowrap">
               <h1 className="text-header2">Ingresá a Kioskitos</h1>
@@ -64,7 +61,7 @@ export default function LoginPage() {
                 Al continuar, aceptás los Términos de uso y la Política de privacidad
               </p>
               {error && (
-                <p role="alert" className="text-center text-sm text-red">
+                <p role="alert" className="text-center text-small text-red">
                   {error}
                 </p>
               )}

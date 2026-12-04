@@ -73,10 +73,10 @@ describe("EditProjectPage", () => {
     mockApi();
     render(<EditProjectPage />);
 
-    expect(await screen.findByLabelText("Nombre *")).toHaveValue("Website");
-    expect(screen.getByLabelText("Descripción")).toHaveValue("Old description");
-    expect(screen.getByLabelText("Cliente *")).toHaveValue("c1");
-    expect(screen.getByLabelText("Fecha de entrega")).toHaveValue("2027-03-01");
+    expect(await screen.findByLabelText("Nombre")).toHaveValue("Website");
+    expect(screen.getByLabelText(/^Descripción/)).toHaveValue("Old description");
+    expect(screen.getByLabelText("Cliente")).toHaveValue("c1");
+    expect(screen.getByLabelText(/^Entrega/)).toHaveValue("2027-03-01");
     expect(screen.getByLabelText("Branding")).toBeChecked();
     expect(screen.queryByLabelText("El proyecto tiene etapas")).not.toBeInTheDocument();
   });
@@ -85,11 +85,11 @@ describe("EditProjectPage", () => {
     mockApi();
     render(<EditProjectPage />);
 
-    const name = await screen.findByLabelText("Nombre *");
+    const name = await screen.findByLabelText("Nombre");
     await userEvent.clear(name);
     await userEvent.type(name, "App");
-    await userEvent.clear(screen.getByLabelText("Descripción"));
-    await userEvent.selectOptions(screen.getByLabelText("Cliente *"), "Globex");
+    await userEvent.clear(screen.getByLabelText(/^Descripción/));
+    await userEvent.selectOptions(screen.getByLabelText("Cliente"), "Globex");
     await userEvent.selectOptions(screen.getByLabelText("Estado"), "En curso");
     await userEvent.click(screen.getByLabelText("Branding"));
     await userEvent.type(screen.getByLabelText("Nueva etiqueta"), "Web{Enter}");
@@ -109,7 +109,7 @@ describe("EditProjectPage", () => {
     mockApi();
     render(<EditProjectPage />);
 
-    await userEvent.clear(await screen.findByLabelText("Nombre *"));
+    await userEvent.clear(await screen.findByLabelText("Nombre"));
     await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
 
     expect(await screen.findByText("El nombre es obligatorio.")).toBeInTheDocument();
@@ -120,7 +120,7 @@ describe("EditProjectPage", () => {
     mockApi({ update: () => Promise.reject(new ApiError(500, null)) });
     render(<EditProjectPage />);
 
-    const name = await screen.findByLabelText("Nombre *");
+    const name = await screen.findByLabelText("Nombre");
     await userEvent.clear(name);
     await userEvent.type(name, "App");
     await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));

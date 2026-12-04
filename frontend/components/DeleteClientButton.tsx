@@ -5,6 +5,8 @@ import { useState } from "react";
 import { ApiError } from "../services/apiError";
 import { deleteClient } from "../services/clients";
 import { setNotice } from "../services/notice";
+import { Button } from "./Button";
+import { ConfirmDeleteModal } from "./Modal";
 
 type Props = { clientId: string; clientName: string };
 
@@ -21,6 +23,7 @@ function errorMessage(err: unknown) {
   return "No pudimos eliminar el cliente. Probá de nuevo.";
 }
 
+/** "Eliminar" of the client page, with its confirmation (Figma "Cliente · Eliminar"). */
 export function DeleteClientButton({ clientId, clientName }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -52,59 +55,19 @@ export function DeleteClientButton({ clientId, clientName }: Props) {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="rounded-full border border-red px-4 py-2 text-small font-medium text-red hover:bg-white"
-      >
+      <Button variant="ghost" onClick={() => setOpen(true)}>
         Eliminar
-      </button>
+      </Button>
 
       {open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
-          onKeyDown={(e) => e.key === "Escape" && close()}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-client-title"
-            className="w-full max-w-md rounded-[20px] border border-green bg-cream p-6 text-green"
-          >
-            <h2 id="delete-client-title" className="text-normal font-bold">
-              ¿Eliminar a {clientName}?
-            </h2>
-            <p className="mt-2 text-small">
-              Se eliminarán también sus personas de contacto. Esta acción no se puede deshacer.
-            </p>
-
-            {error && (
-              <p role="alert" className="mt-3 rounded-[10px] border border-red bg-white p-3 text-small text-red">
-                {error}
-              </p>
-            )}
-
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={close}
-                disabled={deleting}
-                autoFocus
-                className="rounded-full border border-green px-4 py-2 text-small font-medium text-green hover:bg-white disabled:opacity-50"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={confirm}
-                disabled={deleting}
-                className="rounded-full bg-red px-4 py-2 text-small font-medium text-white hover:opacity-90 disabled:opacity-50"
-              >
-                {deleting ? "Eliminando…" : "Sí, eliminar"}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDeleteModal
+          title={`¿Eliminar a ${clientName}?`}
+          description="Se eliminarán también sus personas de contacto. Esta acción no se puede deshacer."
+          busy={deleting}
+          error={error}
+          onConfirm={confirm}
+          onClose={close}
+        />
       )}
     </>
   );

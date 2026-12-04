@@ -1,9 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AppHeader } from "../../components/AppHeader";
+import { AppShell } from "../../components/AppShell";
+import { ButtonLink } from "../../components/Button";
+import { ClientRow, ClientRowHeader } from "../../components/ClientRow";
+import { EmptyState, LoadError, Loading, Notice } from "../../components/Feedback";
+import { TextInput } from "../../components/Field";
+import { PageHeader } from "../../components/PageHeader";
 import { getToken } from "../../services/auth";
 import { listClients, type ClientSummary } from "../../services/clients";
 import { takeNotice } from "../../services/notice";
@@ -13,14 +17,14 @@ type State =
   | { kind: "loaded"; clients: ClientSummary[] }
   | { kind: "error" };
 
-const EMPTY_VALUE = "—";
+const normalize = (v: string) => v.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 export default function ClientsPage() {
   const router = useRouter();
   const [state, setState] = useState<State>({ kind: "loading" });
-
   const [attempt, setAttempt] = useState(0);
   const [notice, setNoticeMessage] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
 
   // cacheComponents hides this page instead of unmounting it, and the effect runs again
   // every time it becomes visible: that refetch is what shows clients registered or deleted meanwhile.
@@ -52,82 +56,75 @@ export default function ClientsPage() {
     setAttempt((n) => n + 1);
   }
 
+  const query = normalize(search.trim());
+  const visible =
+    state.kind === "loaded"
+      ? state.clients.filter(
+          (c) => !query || normalize(c.name).includes(query) || normalize(c.primaryContact?.name ?? "").includes(query),
+        )
+      : [];
+
   return (
-    <div className="flex min-h-screen flex-1 flex-col bg-ash">
-      <AppHeader />
+    <AppShell active="Clientes">
+      <PageHeader
+        title="Clientes"
+        actions={
+          <ButtonLink href="/clients/new" icon="plus">
+            Nuevo cliente
+          </ButtonLink>
+        }
+      />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-12 md:px-[72px]">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-header2 text-green">Clientes</h1>
-          <Link
-            href="/clients/new"
-            className="rounded-full bg-green px-6 py-3 text-normal text-cream hover:opacity-90"
-          >
-            Registrar cliente
-          </Link>
-        </div>
+      {notice && <Notice>{notice}</Notice>}
 
-        {notice && (
-          <p role="status" className="mt-6 rounded-[10px] border border-green bg-white p-3 text-normal text-green">
-            {notice}
-          </p>
-        )}
+      {state.kind === "loading" && <Loading>Cargando clientes…</Loading>}
+      {state.kind === "error" && <LoadError message="No pudimos cargar los clientes." onRetry={retry} />}
 
-        <div className="mt-8">
-          {state.kind === "loading" && (
-            <p role="status" className="text-normal text-green">
-              Cargando clientes…
-            </p>
-          )}
+      {state.kind === "loaded" && state.clients.length === 0 && (
+        <EmptyState
+          title="Todavía no registraste clientes."
+          action={
+            <ButtonLink href="/clients/new" variant="secondary">
+              Registrá tu primer cliente
+            </ButtonLink>
+          }
+        />
+      )}
 
-          {state.kind === "error" && (
-            <div role="alert" className="flex flex-col items-start gap-3">
-              <p className="text-normal text-red">No pudimos cargar los clientes.</p>
-              <button
-                type="button"
-                onClick={retry}
-                className="rounded-full border border-green px-4 py-2 text-small font-medium text-green hover:bg-white"
-              >
-                Reintentar
-              </button>
-            </div>
-          )}
-
-          {state.kind === "loaded" && state.clients.length === 0 && (
-            <div className="flex flex-col items-start gap-3 rounded-[20px] border border-green bg-cream p-6">
-              <p className="text-normal text-green">Todavía no registraste clientes.</p>
-              <Link href="/clients/new" className="text-normal font-bold text-green hover:underline">
-                Registrá tu primer cliente
-              </Link>
-            </div>
-          )}
-
-          {state.kind === "loaded" && state.clients.length > 0 && (
-            <ul className="grid gap-4 md:grid-cols-2">
-              {state.clients.map((client) => (
-                <li key={client.id}>
-                  <Link
+      {state.kind === "loaded" && state.clients.length > 0 && (
+        <div className="flex flex-col gap-4">
+          <div className="w-full max-w-[320px]">
+            <label htmlFor="client-search" className="sr-only">
+              Buscar
+            </label>
+            <TextInput
+              id="client-search"
+              type="search"
+              placeholder="Buscá por cliente o contacto"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          {visible.length > 0 ? (
+            <div>
+              <ClientRowHeader />
+              <ul className="border-t border-line">
+                {visible.map((client) => (
+                  <ClientRow
+                    key={client.id}
                     href={`/clients/${client.id}`}
-                    className="flex h-full flex-col gap-2 rounded-[20px] border border-green bg-cream p-6 text-green hover:bg-white"
-                  >
-                    <span className="text-normal font-bold">{client.name}</span>
-                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-small">
-                      <dt>Contacto</dt>
-                      <dd>{client.primaryContact?.name ?? EMPTY_VALUE}</dd>
-                      <dt>Email</dt>
-                      <dd className="break-all">{client.primaryContact?.email ?? EMPTY_VALUE}</dd>
-                      <dt>Teléfono</dt>
-                      <dd>{client.primaryContact?.phone ?? EMPTY_VALUE}</dd>
-                      <dt>Rubro</dt>
-                      <dd>{client.industry ?? EMPTY_VALUE}</dd>
-                    </dl>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+                    name={client.name}
+                    industry={client.industry}
+                    contact={client.primaryContact}
+                  />
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <p className="text-small text-secondary">No hay clientes que coincidan con la búsqueda.</p>
           )}
         </div>
-      </main>
-    </div>
+      )}
+    </AppShell>
   );
 }

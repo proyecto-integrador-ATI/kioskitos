@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import StagePage from "./page";
@@ -67,15 +68,16 @@ describe("StagePage", () => {
 
     render(<StagePage />);
 
-    expect(await screen.findByRole("heading", { name: "Desarrollo" })).toBeInTheDocument();
-    expect(screen.getByText("Estado: En curso")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Nueva tarea" })).toHaveAttribute(
-      "href",
-      "/projects/p1/tasks/new?stageId=s2",
-    );
-    expect(screen.getByRole("link", { name: /Volver/ })).toHaveAttribute("href", "/projects/p1");
-    expect(await screen.findByRole("link", { name: "Landing" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Desarrollo" })).toBeInTheDocument();
+    expect(screen.getByText("En curso", { selector: "span" })).toBeInTheDocument();
+    const breadcrumb = within(screen.getByRole("navigation", { name: "Ruta" }));
+    expect(breadcrumb.getByRole("link", { name: "Website" })).toHaveAttribute("href", "/projects/p1");
+    expect(await screen.findByRole("button", { name: "Landing" })).toBeInTheDocument();
     expect(apiFetch).toHaveBeenCalledWith("/api/projects/p1/stages/s2/tasks", expect.anything());
+
+    await userEvent.click(screen.getByRole("button", { name: "Nueva tarea" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Nueva tarea" }));
+    expect(dialog.getByLabelText("Etapa")).toHaveValue("s2");
   });
 
   it("shows an error when the stage is not in the project", async () => {

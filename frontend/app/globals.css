@@ -1,25 +1,32 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
+/*
+ * Tokens of the "Kioskitos - design" Figma file (Componentes page).
+ * Spacing uses Tailwind's scale: xs=1 (4px), sm=2, md=3, lg=4, xl=6, 2xl=8, 3xl=12 (48px).
+ * Radius: sm=rounded-md (6px), md=rounded-[10px], full=rounded-full.
+ */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-cream: #fffdf1;
-  --color-red: #ff2737;
-  --color-ash: #eef5ff;
+  /* brand/* */
   --color-green: #276651;
+  --color-cream: #fffdf1;
+  --color-ash: #eef5ff;
+  --color-red: #ff2737;
   --color-blue: #0084ef;
-  --font-sans: var(--font-geist-sans);
+  --color-yellow: #fdd700;
+  --color-light-green: #28d37f;
+  /* color/* */
+  --color-secondary: #5b7369; /* color/text/secondary */
+  --color-selected: #dcebe4; /* color/bg/selected */
+  --color-line: #e4e1d0; /* color/border/default */
+  --color-line-strong: #7f9a90; /* color/border/strong */
+  --font-sans: var(--font-inter);
   --font-mono: var(--font-geist-mono);
 }
 
-/* Estilos de texto de Figma. En pantallas chicas header1, header2 y special-header se reducen. */
+/* Figma text styles. header2 and display shrink on small screens. */
 @utility text-header1 {
   font-family: var(--font-boldonse);
+  line-height: normal;
   font-size: 32px;
   @media (min-width: 48rem) {
     font-size: 48px;
@@ -28,15 +35,27 @@
 
 @utility text-header2 {
   font-family: var(--font-boldonse);
-  font-size: 22px;
+  line-height: normal;
+  font-size: 24px;
   @media (min-width: 48rem) {
     font-size: 30px;
   }
 }
 
+/* Section titles, modal titles and post-it names. */
 @utility text-special-header {
   font-family: var(--font-bitcount);
   font-variation-settings: "CRSV" 0, "ELSH" 0, "ELXP" 0;
+  font-weight: 400;
+  line-height: normal;
+  font-size: 16px;
+}
+
+/* Login tagline: special-header at 38px. */
+@utility text-display {
+  font-family: var(--font-bitcount);
+  font-variation-settings: "CRSV" 0, "ELSH" 0, "ELXP" 0;
+  line-height: normal;
   font-size: 28px;
   @media (min-width: 48rem) {
     font-size: 38px;
@@ -45,30 +64,52 @@
 
 @utility text-normal {
   font-family: var(--font-inter);
+  line-height: normal;
   font-size: 16px;
   font-weight: 500;
 }
 
 @utility text-small {
   font-family: var(--font-inter);
+  line-height: normal;
   font-size: 14px;
   font-weight: 300;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #ffffff;
-    --foreground: #171717;
-  }
+@utility text-small-strong {
+  font-family: var(--font-inter);
+  line-height: normal;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+@utility text-caption {
+  font-family: var(--font-inter);
+  line-height: normal;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+@utility text-caption-strong {
+  font-family: var(--font-inter);
+  line-height: normal;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-cream);
+  color: var(--color-green);
+  font-family: var(--font-inter), Arial, Helvetica, sans-serif;
 }
 
 :focus-visible {
   outline: 3px solid #2563eb;
   outline-offset: 3px;
+}
+
+/* The Field date control draws the Figma calendar icon; the native one stays clickable but invisible. */
+.field-date::-webkit-calendar-picker-indicator {
+  opacity: 0;
+  cursor: pointer;
 }
