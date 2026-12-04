@@ -48,6 +48,7 @@ export type Project = {
   status: ProjectStatus;
   hasStages: boolean;
   createdAt: string;
+  updatedAt: string | null;
   dueDate: string | null; // "YYYY-MM-DD"
   tags: Tag[];
   stages: Stage[]; // in order; empty for projects without stages
@@ -80,11 +81,30 @@ export type StageInput = {
   hasDeliverable: boolean;
 };
 
+/** General data of a project; stages are not edited. */
+export type UpdateProjectInput = {
+  clientId: string;
+  name: string;
+  description?: string;
+  objectives?: string;
+  scope?: string;
+  status: ProjectStatus;
+  dueDate?: string;
+  tags: string[];
+};
+
 const authHeaders = () => ({ Authorization: `Bearer ${getToken()}` });
 
 export const createProject = (input: CreateProjectInput) =>
   apiFetch<Project>("/api/projects", {
     method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+
+export const updateProject = (id: string, input: UpdateProjectInput) =>
+  apiFetch<Project>(`/api/projects/${encodeURIComponent(id)}`, {
+    method: "PUT",
     headers: authHeaders(),
     body: JSON.stringify(input),
   });

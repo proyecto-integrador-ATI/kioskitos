@@ -13,6 +13,7 @@ public sealed record ProjectDto(
     ProjectStatus Status,
     bool HasStages,
     DateTime CreatedAt,
+    DateTime? UpdatedAt,
     DateOnly? DueDate,
     IReadOnlyList<TagDto> Tags,
     IReadOnlyList<StageDto> Stages);
@@ -59,6 +60,7 @@ internal static class ProjectMappings
         project.Status,
         project.HasStages,
         project.CreatedAt,
+        project.UpdatedAt,
         project.DueDate,
         project.ToTagDtos(),
         project.Stages

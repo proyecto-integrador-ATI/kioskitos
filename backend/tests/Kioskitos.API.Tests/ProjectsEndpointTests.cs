@@ -31,6 +31,7 @@ public sealed class ProjectsEndpointTests(KioskitosWebApplicationFactory factory
         { "POST", "/api/projects" },
         { "GET", "/api/projects" },
         { "GET", $"/api/projects/{Guid.NewGuid()}" },
+        { "PUT", $"/api/projects/{Guid.NewGuid()}" },
         { "GET", $"/api/clients/{Guid.NewGuid()}/projects" },
         { "GET", "/api/tags" },
         { "GET", "/api/stage-names" },
@@ -43,7 +44,7 @@ public sealed class ProjectsEndpointTests(KioskitosWebApplicationFactory factory
     {
         var request = new HttpRequestMessage(new HttpMethod(method), route)
         {
-            Content = method == "POST" ? JsonContent.Create(new { name = "Website" }) : null
+            Content = method is "POST" or "PUT" ? JsonContent.Create(new { name = "Website" }) : null
         };
 
         var response = await factory.CreateClient().SendAsync(request);
@@ -333,6 +334,68 @@ public sealed class ProjectsEndpointTests(KioskitosWebApplicationFactory factory
         var names = await CreateClient(_user).GetFromJsonAsync<List<StageNameDto>>("/api/stage-names");
 
         Assert.Equal(["Design", "Development"], names!.Select(n => n.Name));
+    }
+
+    [Fact]
+    public async Task Update_ReturnsOkWithNewData()
+    {
+        var project = await SeedAsync(_user.Id, _clientId, "Website");
+
+        var response = await CreateClient(_user).PutAsJsonAsync($"/api/projects/{project.Id}", new
+        {
+            clientId = _clientId,
+            name = "App",
+            status = "InReview",
+            tags = new[] { "Web" }
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("App", json.GetProperty("name").GetString());
+        Assert.Equal("InReview", json.GetProperty("status").GetString());
+        Assert.Equal("Web", Assert.Single(json.GetProperty("tags").EnumerateArray()).GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Update_OfAnotherUser_ReturnsNotFound()
+    {
+        var project = await SeedAsync(_otherUser.Id, _otherClientId, "Not mine");
+
+        var response = await CreateClient(_user).PutAsJsonAsync($"/api/projects/{project.Id}",
+            new { clientId = _clientId, name = "Hijacked", status = "Planning" });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal("project_not_found", problem!.Extensions["errorCode"]?.ToString());
+        Assert.Equal("Not mine", project.Name);
+    }
+
+    [Fact]
+    public async Task Update_ToClientOfAnotherUser_ReturnsNotFound()
+    {
+        var project = await SeedAsync(_user.Id, _clientId, "Website");
+
+        var response = await CreateClient(_user).PutAsJsonAsync($"/api/projects/{project.Id}",
+            new { clientId = _otherClientId, name = "Website", status = "Planning" });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal("client_not_found", problem!.Extensions["errorCode"]?.ToString());
+    }
+
+    [Fact]
+    public async Task Update_WithoutNameOrClient_ReturnsBadRequest()
+    {
+        var project = await SeedAsync(_user.Id, _clientId, "Website");
+        var client = CreateClient(_user);
+
+        var noName = await client.PutAsJsonAsync($"/api/projects/{project.Id}",
+            new { clientId = _clientId, name = "", status = "Planning" });
+        var noClient = await client.PutAsJsonAsync($"/api/projects/{project.Id}",
+            new { name = "Website", status = "Planning" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, noName.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, noClient.StatusCode);
     }
 
     [Fact]

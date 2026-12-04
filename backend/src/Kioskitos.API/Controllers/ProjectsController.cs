@@ -10,10 +10,12 @@ namespace Kioskitos.API.Controllers;
 [Route("api/projects")]
 public sealed class ProjectsController(
     CreateProjectService createService,
+    UpdateProjectService updateService,
     ProjectQueryService queryService,
     AddStageService addStageService) : ControllerBase
 {
     private const string CreateProjectTitle = "Could not create the project";
+    private const string UpdateProjectTitle = "Could not update the project";
     private const string AddStageTitle = "Could not add the stage";
 
     [HttpPost]
@@ -120,6 +122,51 @@ public sealed class ProjectsController(
 
         var project = await queryService.GetByIdAsync(userId, id, ct);
         return project is null ? NotFound() : Ok(project);
+    }
+
+    [HttpPut("{id:guid}")]
+    public async Task<ActionResult<ProjectDto>> Update(Guid id, UpdateProjectRequest request, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var command = new UpdateProjectCommand(
+            request.ClientId!.Value,
+            request.Name,
+            request.Description,
+            request.Objectives,
+            request.Scope,
+            request.Status!.Value,
+            request.DueDate,
+            request.Tags ?? []);
+
+        var result = await updateService.UpdateAsync(userId, id, command, ct);
+
+        if (result.Succeeded)
+        {
+            return Ok(result.Project);
+        }
+
+        return result.Error switch
+        {
+            UpdateProjectError.NotFound => NotFound(ProjectProblem(
+                StatusCodes.Status404NotFound,
+                UpdateProjectTitle,
+                "project_not_found",
+                "The project does not exist.")),
+            UpdateProjectError.ClientNotFound => NotFound(ProjectProblem(
+                StatusCodes.Status404NotFound,
+                UpdateProjectTitle,
+                "client_not_found",
+                "The client does not exist.")),
+            _ => BadRequest(ProjectProblem(
+                StatusCodes.Status400BadRequest,
+                UpdateProjectTitle,
+                "invalid_data",
+                "The project data is invalid. Check the name, the client, the text lengths, the status and the tags."))
+        };
     }
 
     private ProblemDetails ProjectProblem(int status, string title, string errorCode, string detail)

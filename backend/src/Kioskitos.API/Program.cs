@@ -32,6 +32,7 @@ builder.Services.AddScoped<ClientQueryService>();
 builder.Services.AddScoped<UpdateClientService>();
 builder.Services.AddScoped<DeleteClientService>();
 builder.Services.AddScoped<CreateProjectService>();
+builder.Services.AddScoped<UpdateProjectService>();
 builder.Services.AddScoped<ProjectQueryService>();
 builder.Services.AddScoped<AddStageService>();
 builder.Services.AddScoped<CreateProjectTaskService>();

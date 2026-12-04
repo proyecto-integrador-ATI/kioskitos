@@ -291,4 +291,63 @@ public sealed class ProjectTests
 
         Assert.Equal(0m, stage.EstimatedHours);
     }
+
+    [Fact]
+    public void UpdateDetails_ReplacesDataAndSetsUpdatedAt_WithoutTouchingStages()
+    {
+        var userId = Guid.NewGuid();
+        var project = new Project(userId, Guid.NewGuid(), "Website", "Old", null, null, false, null);
+        var stageId = Assert.Single(project.Stages).Id;
+        var newClientId = Guid.NewGuid();
+
+        project.UpdateDetails(newClientId, "  App ", "  ", "Goals", null, ProjectStatus.InProgress, new DateOnly(2027, 5, 1));
+
+        Assert.Equal(newClientId, project.ClientId);
+        Assert.Equal("App", project.Name);
+        Assert.Null(project.Description); // blank optional text becomes null
+        Assert.Equal("Goals", project.Objectives);
+        Assert.Equal(ProjectStatus.InProgress, project.Status);
+        Assert.NotNull(project.UpdatedAt);
+        Assert.Equal(stageId, Assert.Single(project.Stages).Id);
+    }
+
+    [Fact]
+    public void UpdateDetails_WithoutName_Throws()
+    {
+        var project = new Project(Guid.NewGuid(), Guid.NewGuid(), "Website", null, null, null, false, null);
+
+        Assert.Throws<ArgumentException>(() =>
+            project.UpdateDetails(project.ClientId, " ", null, null, null, ProjectStatus.Planning, null));
+    }
+
+    [Fact]
+    public void ReplaceTags_RemovesDroppedAndAddsNew()
+    {
+        var userId = Guid.NewGuid();
+        var project = new Project(userId, Guid.NewGuid(), "Website", null, null, null, false, null);
+        var kept = new Tag(userId, "Branding");
+        var dropped = new Tag(userId, "Old");
+        var added = new Tag(userId, "Web");
+        project.AddTag(kept);
+        project.AddTag(dropped);
+
+        project.ReplaceTags([kept, added]);
+
+        Assert.Equal(
+            new[] { kept.Id, added.Id }.Order(),
+            project.Tags.Select(pt => pt.TagId).Order());
+    }
+
+    [Fact]
+    public void ReplaceTags_WithTagOfAnotherUser_ThrowsAndKeepsCurrentTags()
+    {
+        var userId = Guid.NewGuid();
+        var project = new Project(userId, Guid.NewGuid(), "Website", null, null, null, false, null);
+        var mine = new Tag(userId, "Branding");
+        project.AddTag(mine);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            project.ReplaceTags([new Tag(Guid.NewGuid(), "Foreign")]));
+        Assert.Equal(mine.Id, Assert.Single(project.Tags).TagId);
+    }
 }

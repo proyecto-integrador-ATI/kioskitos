@@ -325,6 +325,77 @@ public sealed class ProjectsDatabaseTests(KioskitosWebApplicationFactory factory
         }
     }
 
+    [RequiresDatabaseFact]
+    public async Task Update_PersistsDataSyncsTagsAndKeepsStages()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "projects-update@example.com", "Db User");
+        var client = new Client(user.Id, "Acme", null, null);
+        client.AddContact("Ana", "ana@acme.com", "099123456");
+        var otherClient = new Client(user.Id, "Globex", null, null);
+        otherClient.AddContact("Bob", "bob@globex.com", "099654321");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(user);
+            db.Clients.AddRange(client, otherClient);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var http = factory.CreateClient();
+            http.DefaultRequestHeaders.Authorization = Bearer(user);
+
+            var created = await http.PostAsJsonAsync("/api/projects", new
+            {
+                clientId = client.Id,
+                name = "Website",
+                description = "Old",
+                hasStages = true,
+                stages = new[] { new { stageName = "Design" }, new { stageName = "Development" } },
+                tags = new[] { "Branding", "Old" }
+            });
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var projectId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+            var response = await http.PutAsJsonAsync($"/api/projects/{projectId}", new
+            {
+                clientId = otherClient.Id,
+                name = "App",
+                status = "InProgress",
+                tags = new[] { "branding", "Web" }
+            });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            var detail = await http.GetFromJsonAsync<JsonElement>($"/api/projects/{projectId}");
+            Assert.Equal("App", detail.GetProperty("name").GetString());
+            Assert.Equal(otherClient.Id, detail.GetProperty("clientId").GetGuid());
+            Assert.Equal(JsonValueKind.Null, detail.GetProperty("description").ValueKind);
+            Assert.Equal(
+                ["Branding", "Web"],
+                detail.GetProperty("tags").EnumerateArray().Select(t => t.GetProperty("name").GetString()));
+            Assert.Equal(
+                ["Design", "Development"],
+                detail.GetProperty("stages").EnumerateArray().Select(s => s.GetProperty("name").GetString()));
+
+            // The project moved to the other client's list.
+            var oldList = await http.GetFromJsonAsync<JsonElement>($"/api/clients/{client.Id}/projects");
+            Assert.Equal(0, oldList.GetArrayLength());
+
+            using var verifyScope = factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var saved = await verifyDb.Projects.AsNoTracking().SingleAsync(p => p.Id == projectId);
+            Assert.NotNull(saved.UpdatedAt);
+        }
+        finally
+        {
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
+        }
+    }
+
     private AuthenticationHeaderValue Bearer(User user)
     {
         var jwtOptions = factory.Services.GetRequiredService<IOptions<JwtOptions>>();
