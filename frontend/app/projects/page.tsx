@@ -9,11 +9,13 @@ import { Select, TextInput } from "../../components/Field";
 import { PageHeader } from "../../components/PageHeader";
 import { ProjectRow, ProjectRowHeader } from "../../components/ProjectRow";
 import { getToken } from "../../services/auth";
+import { listClients } from "../../services/clients";
 import { listProjects, STATUS_LABELS, type ProjectListItem, type ProjectStatus } from "../../services/projects";
 
 type State =
   | { kind: "loading" }
-  | { kind: "loaded"; projects: ProjectListItem[] }
+  // hasClients is only checked when there are no projects, to pick the empty state.
+  | { kind: "loaded"; projects: ProjectListItem[]; hasClients: boolean }
   | { kind: "error" };
 
 /** "active" hides finished and discarded projects; "" shows every project. */
@@ -44,7 +46,16 @@ export default function ProjectsPage() {
     }
     let current = true;
     listProjects()
-      .then((projects) => current && setState({ kind: "loaded", projects }))
+      .then(async (projects) => {
+        // Every project belongs to a client, so with no clients the first step is registering one.
+        // If that check fails, fall back to inviting to create a project.
+        const hasClients =
+          projects.length > 0 ||
+          (await listClients()
+            .then((clients) => clients.length > 0)
+            .catch(() => true));
+        if (current) setState({ kind: "loaded", projects, hasClients });
+      })
       .catch(() => current && setState({ kind: "error" }));
     return () => {
       current = false;
@@ -74,16 +85,31 @@ export default function ProjectsPage() {
       <PageHeader
         title="Proyectos"
         actions={
-          <ButtonLink href="/projects/new" icon="plus">
-            Nuevo proyecto
-          </ButtonLink>
+          // Without clients a project can't be created yet: the empty state's "Registrar cliente" is the only action.
+          !(state.kind === "loaded" && !state.hasClients) && (
+            <ButtonLink href="/projects/new" icon="plus">
+              Nuevo proyecto
+            </ButtonLink>
+          )
         }
       />
 
       {state.kind === "loading" && <Loading>Cargando proyectos…</Loading>}
       {state.kind === "error" && <LoadError message="No pudimos cargar los proyectos." onRetry={retry} />}
 
-      {state.kind === "loaded" && projects.length === 0 && (
+      {state.kind === "loaded" && projects.length === 0 && !state.hasClients && (
+        <EmptyState
+          title="Todavía no tenés proyectos."
+          description="Cada proyecto pertenece a un cliente: empezá registrando el primero."
+          action={
+            <ButtonLink href="/clients/new" variant="secondary">
+              Registrar cliente
+            </ButtonLink>
+          }
+        />
+      )}
+
+      {state.kind === "loaded" && projects.length === 0 && state.hasClients && (
         <EmptyState
           title="Todavía no tenés proyectos."
           description="Creá tu primer proyecto para empezar a organizar tu trabajo."

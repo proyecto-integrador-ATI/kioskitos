@@ -48,11 +48,16 @@ const task = (overrides: Record<string, unknown>) => ({
   ...overrides,
 });
 
-/** Answers by URL: the profile, the projects and the tasks of each project. */
-function mockApi(projects: unknown[], tasksByProject: Record<string, unknown[]>) {
+/** Answers by URL: the profile, the projects, the tasks of each project and the clients. */
+function mockApi(
+  projects: unknown[],
+  tasksByProject: Record<string, unknown[]>,
+  clients: unknown[] = [{ id: "c1", name: "Luna Café" }],
+) {
   apiFetch.mockImplementation((url: string) => {
     if (url === "/api/users/me") return Promise.resolve(PROFILE);
     if (url === "/api/projects") return Promise.resolve(projects);
+    if (url === "/api/clients") return Promise.resolve(clients);
     const match = url.match(/^\/api\/projects\/(\w+)\/tasks$/);
     if (match) return Promise.resolve(tasksByProject[match[1]] ?? []);
     if (url.match(/^\/api\/projects\/\w+\/tasks\/\w+$/)) {
@@ -133,22 +138,61 @@ describe("HomePage", () => {
 
   it("invites to create a task when there are none pending", async () => {
     localStorage.setItem("kioskitos_token", "jwt");
-    mockApi([project({})], {});
+    mockApi([project({})], { p1: [task({ status: "Finished" })] });
     render(<HomePage />);
 
     expect(await screen.findByText("No tenés tareas pendientes")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Primeros pasos" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Crear tarea" }));
+    expect(screen.getByRole("dialog", { name: "Nueva tarea" })).toBeInTheDocument();
+  });
+
+  it("keeps the first steps until the first task, with the task step current", async () => {
+    localStorage.setItem("kioskitos_token", "jwt");
+    mockApi([project({})], {});
+    render(<HomePage />);
+
+    expect(await screen.findByRole("heading", { name: "Primeros pasos" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^Listo:\s*Crear proyecto$/ })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Tareas sin finalizar" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Proyectos en curso" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Crear tarea" }));
     expect(screen.getByRole("dialog", { name: "Nueva tarea" })).toBeInTheDocument();
   });
 
   it("invites to create a project when there are no active ones", async () => {
     localStorage.setItem("kioskitos_token", "jwt");
-    mockApi([], {});
+    mockApi([project({ status: "Finished" })], {});
     render(<HomePage />);
 
     expect(await screen.findByText("No tenés proyectos activos")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Crear proyecto" }));
     expect(push).toHaveBeenCalledWith("/projects/new");
+  });
+
+  it("guides a new account through the first steps, starting at registering a client", async () => {
+    localStorage.setItem("kioskitos_token", "jwt");
+    mockApi([], {}, []);
+    render(<HomePage />);
+
+    expect(await screen.findByRole("heading", { name: "Primeros pasos" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Registrar cliente" })).toHaveAttribute("href", "/clients/new");
+    expect(screen.getByRole("button", { name: "Crear proyecto" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Crear tarea" })).toBeDisabled();
+    expect(screen.queryByRole("heading", { name: "Tareas sin finalizar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Proyectos en curso" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Nueva tarea" })).not.toBeInTheDocument();
+  });
+
+  it("marks the client step as done when there are clients but no projects", async () => {
+    localStorage.setItem("kioskitos_token", "jwt");
+    mockApi([], {});
+    render(<HomePage />);
+
+    expect(await screen.findByRole("heading", { name: "Primeros pasos" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^Listo:\s*Registrar cliente$/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Registrar cliente" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Crear proyecto" })).toHaveAttribute("href", "/projects/new");
   });
 
   it("changes a task status from its post-it", async () => {

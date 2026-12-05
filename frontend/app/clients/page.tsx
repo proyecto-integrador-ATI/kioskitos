@@ -83,9 +83,10 @@ export default function ClientsPage() {
       {state.kind === "loaded" && state.clients.length === 0 && (
         <EmptyState
           title="Todavía no registraste clientes."
+          description="Registrá tu primer cliente para empezar a organizar sus proyectos."
           action={
             <ButtonLink href="/clients/new" variant="secondary">
-              Registrá tu primer cliente
+              Registrar cliente
             </ButtonLink>
           }
         />

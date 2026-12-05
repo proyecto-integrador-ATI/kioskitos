@@ -10,8 +10,10 @@ import { NewTaskModal } from "../../components/NewTaskModal";
 import { PageHeader, SectionTitle } from "../../components/PageHeader";
 import { ProjectCard } from "../../components/ProjectCard";
 import { TaskPanel } from "../../components/TaskPanel";
+import { FirstSteps } from "../../components/FirstSteps";
 import { EmptyPostIt, TaskPostIt } from "../../components/TaskPostIt";
 import { clearToken, getToken } from "../../services/auth";
+import { listClients } from "../../services/clients";
 import { dueInfo, formatTodayHeading, todayIso } from "../../services/dates";
 import { listProjects, type ProjectListItem, type ProjectStatus } from "../../services/projects";
 import { changeTaskStatus, isPending, listProjectTasks, type ProjectTaskSummary } from "../../services/tasks";
@@ -22,7 +24,9 @@ type PendingTask = ProjectTaskSummary & { project: ProjectListItem };
 
 type State =
   | { kind: "loading" }
-  | { kind: "loaded"; projects: ProjectListItem[]; tasks: PendingTask[] }
+  // hasClients and hasTasks pick the current first step for accounts that are just starting.
+  // hasClients is only checked when there are no projects.
+  | { kind: "loaded"; projects: ProjectListItem[]; tasks: PendingTask[]; hasTasks: boolean; hasClients: boolean }
   | { kind: "error" };
 
 type OpenTask = { projectId: string; taskId: string; context: string };
@@ -45,17 +49,17 @@ function byUrgency(a: PendingTask, b: PendingTask) {
 }
 
 /**
- * Loads the pending tasks of every active project. The API has no endpoint for all the
- * user's tasks yet, so they are requested project by project, in parallel.
+ * Loads the pending tasks of every active project, and whether those projects have any task at
+ * all (finished ones included). The API has no endpoint for all the user's tasks yet, so they are
+ * requested project by project, in parallel.
  */
-async function loadPendingTasks(projects: ProjectListItem[]): Promise<PendingTask[]> {
-  const perProject = await Promise.all(
-    projects.filter(isActive).map(async (project) => {
-      const tasks = await listProjectTasks(project.id);
-      return tasks.filter(isPending).map((task) => ({ ...task, project }));
-    }),
-  );
-  return perProject.flat().sort(byUrgency);
+async function loadPendingTasks(projects: ProjectListItem[]): Promise<{ tasks: PendingTask[]; hasTasks: boolean }> {
+  const perProject = await Promise.all(projects.filter(isActive).map((project) => listProjectTasks(project.id)));
+  const active = projects.filter(isActive);
+  const tasks = perProject
+    .flatMap((list, i) => list.filter(isPending).map((task) => ({ ...task, project: active[i] })))
+    .sort(byUrgency);
+  return { tasks, hasTasks: perProject.some((list) => list.length > 0) };
 }
 
 export default function HomePage() {
@@ -95,8 +99,16 @@ export default function HomePage() {
     let current = true;
     listProjects()
       .then(async (projects) => {
-        const tasks = await loadPendingTasks(projects);
-        if (current) setState({ kind: "loaded", projects, tasks });
+        // Without projects, the first steps start at registering a client or at creating a project.
+        // If that check fails, assume there are clients and suggest creating a project.
+        const [{ tasks, hasTasks }, hasClients] = await Promise.all([
+          loadPendingTasks(projects),
+          projects.length > 0 ||
+            listClients()
+              .then((clients) => clients.length > 0)
+              .catch(() => true),
+        ]);
+        if (current) setState({ kind: "loaded", projects, tasks, hasTasks, hasClients });
       })
       .catch(() => current && setState({ kind: "error" }));
     return () => {
@@ -128,6 +140,7 @@ export default function HomePage() {
 
   const activeProjects = state.kind === "loaded" ? state.projects.filter(isActive) : [];
   const inProgress = state.kind === "loaded" ? state.projects.filter((p) => p.status === "InProgress") : [];
+  const firstTaskMissing = state.kind === "loaded" && !state.hasTasks && activeProjects.length > 0;
 
   return (
     <AppShell
@@ -167,48 +180,56 @@ export default function HomePage() {
         />
       )}
 
-      {state.kind === "loaded" && (
+      {/* Without projects there are no tasks nor projects to show: guide the first steps instead. */}
+      {state.kind === "loaded" && state.projects.length === 0 && <FirstSteps current={state.hasClients ? 2 : 1} />}
+
+      {state.kind === "loaded" && state.projects.length > 0 && (
         <>
-          <section aria-labelledby="pending-title" className="flex flex-col gap-4">
-            <SectionTitle id="pending-title">Tareas sin finalizar</SectionTitle>
-            {statusError && <Alert>{statusError}</Alert>}
-            <div className="flex flex-wrap gap-x-14 gap-y-6 p-1">
-              {state.tasks.length > 0 ? (
-                state.tasks.map((task, i) => {
-                  const due = dueInfo(task.dueDate);
-                  const context = `${task.project.clientName} · ${task.project.name}`;
-                  return (
-                    <TaskPostIt
-                      key={task.id}
-                      index={i}
-                      name={task.name}
-                      context={context}
-                      due={due.label}
-                      overdue={due.overdue}
-                      status={task.status}
-                      state={openTask?.taskId === task.id ? "selected" : "default"}
-                      onOpen={() => setOpenTask({ projectId: task.project.id, taskId: task.id, context })}
-                      onStatusChange={(status) => changeStatus(task, status)}
-                    />
-                  );
-                })
-              ) : activeProjects.length > 0 ? (
-                <EmptyPostIt
-                  title="No tenés tareas pendientes"
-                  description="Creá una tarea para empezar a organizar tu trabajo."
-                  actionLabel="Crear tarea"
-                  onAction={() => setCreating(true)}
-                />
-              ) : (
-                <EmptyPostIt
-                  title="No tenés proyectos activos"
-                  description="Creá un proyecto para empezar a organizar tu trabajo."
-                  actionLabel="Crear proyecto"
-                  onAction={() => router.push("/projects/new")}
-                />
-              )}
-            </div>
-          </section>
+          {/* Until the first task exists, the last first step takes the place of the task post-its. */}
+          {firstTaskMissing ? (
+            <FirstSteps current={3} onCreateTask={() => setCreating(true)} />
+          ) : (
+            <section aria-labelledby="pending-title" className="flex flex-col gap-4">
+              <SectionTitle id="pending-title">Tareas sin finalizar</SectionTitle>
+              {statusError && <Alert>{statusError}</Alert>}
+              <div className="flex flex-wrap gap-x-14 gap-y-6 p-1">
+                {state.tasks.length > 0 ? (
+                  state.tasks.map((task, i) => {
+                    const due = dueInfo(task.dueDate);
+                    const context = `${task.project.clientName} · ${task.project.name}`;
+                    return (
+                      <TaskPostIt
+                        key={task.id}
+                        index={i}
+                        name={task.name}
+                        context={context}
+                        due={due.label}
+                        overdue={due.overdue}
+                        status={task.status}
+                        state={openTask?.taskId === task.id ? "selected" : "default"}
+                        onOpen={() => setOpenTask({ projectId: task.project.id, taskId: task.id, context })}
+                        onStatusChange={(status) => changeStatus(task, status)}
+                      />
+                    );
+                  })
+                ) : activeProjects.length > 0 ? (
+                  <EmptyPostIt
+                    title="No tenés tareas pendientes"
+                    description="Creá una tarea para empezar a organizar tu trabajo."
+                    actionLabel="Crear tarea"
+                    onAction={() => setCreating(true)}
+                  />
+                ) : (
+                  <EmptyPostIt
+                    title="No tenés proyectos activos"
+                    description="Creá un proyecto para empezar a organizar tu trabajo."
+                    actionLabel="Crear proyecto"
+                    onAction={() => router.push("/projects/new")}
+                  />
+                )}
+              </div>
+            </section>
+          )}
 
           <section aria-labelledby="in-progress-title" className="flex flex-col gap-4">
             <SectionTitle
@@ -234,9 +255,12 @@ export default function HomePage() {
                   />
                 ))}
                 {/* Keeps the cards at a third of the row when there are fewer than three. */}
-                {Array.from({ length: PROJECTS_IN_PROGRESS - Math.min(inProgress.length, PROJECTS_IN_PROGRESS) }, (_, i) => (
-                  <div key={i} aria-hidden="true" className="hidden flex-1 sm:block" />
-                ))}
+                {Array.from(
+                  { length: PROJECTS_IN_PROGRESS - Math.min(inProgress.length, PROJECTS_IN_PROGRESS) },
+                  (_, i) => (
+                    <div key={i} aria-hidden="true" className="hidden flex-1 sm:block" />
+                  ),
+                )}
               </div>
             ) : (
               <p className="text-small text-secondary">No tenés proyectos en curso.</p>

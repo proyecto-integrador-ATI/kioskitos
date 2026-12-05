@@ -118,13 +118,27 @@ describe("ProjectsPage", () => {
     expect(screen.getByText("No hay proyectos que coincidan con los filtros.")).toBeInTheDocument();
   });
 
-  it("shows an empty state with a link to create a project", async () => {
-    apiFetch.mockResolvedValueOnce([]);
+  it("shows an empty state with a link to create a project when there are clients", async () => {
+    apiFetch.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "c1", name: "Luna Café" }]);
     render(<ProjectsPage />);
 
     expect(await screen.findByText("Todavía no tenés proyectos.")).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith("/api/clients", expect.anything());
     expect(screen.getByRole("link", { name: "Crear proyecto" })).toHaveAttribute("href", "/projects/new");
     expect(screen.getByRole("link", { name: "Nuevo proyecto" })).toHaveAttribute("href", "/projects/new");
+  });
+
+  it("invites to register a client first when there are no projects nor clients", async () => {
+    apiFetch.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    render(<ProjectsPage />);
+
+    expect(await screen.findByText("Todavía no tenés proyectos.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Cada proyecto pertenece a un cliente: empezá registrando el primero."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Registrar cliente" })).toHaveAttribute("href", "/clients/new");
+    expect(screen.queryByRole("link", { name: "Crear proyecto" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Nuevo proyecto" })).not.toBeInTheDocument();
   });
 
   it("shows an error and retries loading", async () => {

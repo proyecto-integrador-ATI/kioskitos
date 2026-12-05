@@ -72,7 +72,8 @@ describe("ClientsPage", () => {
     render(<ClientsPage />);
 
     expect(await screen.findByText("Todavía no registraste clientes.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Registrá tu primer cliente" })).toHaveAttribute(
+    expect(screen.getByText("Registrá tu primer cliente para empezar a organizar sus proyectos.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Registrar cliente" })).toHaveAttribute(
       "href",
       "/clients/new",
     );
