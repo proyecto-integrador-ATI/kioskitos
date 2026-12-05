@@ -23,7 +23,55 @@
   --font-mono: var(--font-geist-mono);
 }
 
-/* Figma text styles. header2 and display shrink on small screens. */
+/*
+ * Login entrance. Both animations only use `transform` and `opacity`, so they stay smooth and
+ * don't fight the `rotate` property that holds each note's tilt.
+ * Use them with `motion-safe:` so "reduce motion" shows everything in place.
+ */
+@theme {
+  --animate-awning-drop: awning-drop 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-note-stick: note-stick 500ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-fade-up: fade-up 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+
+  /* Text rises a few pixels while it fades in. */
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  /* A stripe unrolls from the top edge, like opening the kiosk shutter. */
+  @keyframes awning-drop {
+    from {
+      transform: translateY(-100%);
+    }
+    to {
+      transform: none;
+    }
+  }
+
+  /* A note drops onto the board and presses flat, with a small overshoot. */
+  @keyframes note-stick {
+    from {
+      opacity: 0;
+      transform: translateY(-24px) scale(1.08);
+    }
+    60% {
+      opacity: 1;
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/* Figma text styles. header1 and header2 shrink on small screens. */
 @utility text-header1 {
   font-family: var(--font-boldonse);
   line-height: normal;
@@ -49,17 +97,6 @@
   font-weight: 400;
   line-height: normal;
   font-size: 16px;
-}
-
-/* Login tagline: special-header at 38px. */
-@utility text-display {
-  font-family: var(--font-bitcount);
-  font-variation-settings: "CRSV" 0, "ELSH" 0, "ELXP" 0;
-  line-height: normal;
-  font-size: 28px;
-  @media (min-width: 48rem) {
-    font-size: 38px;
-  }
 }
 
 @utility text-normal {

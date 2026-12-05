@@ -40,10 +40,12 @@ export function Logo({ type = "full", height = BASE_HEIGHT, className = "" }: Lo
           />
         ))}
       </div>
+      {/* The logo always sits above the fold (login, sidebar), so it must not lazy load: it is the login's LCP. */}
       {full ? (
         <Image
           src="/brand/kioskitos-wordmark.svg"
           alt=""
+          loading="eager"
           width={268.8 * scale}
           height={48.823 * scale}
           className="absolute"
@@ -53,6 +55,7 @@ export function Logo({ type = "full", height = BASE_HEIGHT, className = "" }: Lo
         <Image
           src="/brand/kioskitos-k.svg"
           alt=""
+          loading="eager"
           width={34.56 * scale}
           height={61.844 * scale}
           className="absolute"
