@@ -1,12 +1,15 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import Link from "next/link";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { STATUS_LABELS, type ProjectStatus, type Stage } from "../services/projects";
 import type { ProjectTask } from "../services/tasks";
+import { Button, ButtonLink } from "./Button";
+import { Checkbox } from "./Checkbox";
+import { Alert } from "./Feedback";
+import { DateInput, Field, Select, TextArea, TextInput } from "./Field";
 import { TagSelector } from "./TagSelector";
 
 const MAX_HOURS = 9999.99;
@@ -83,8 +86,6 @@ type TaskFormProps = {
   onSubmit: (data: TaskFormOutput) => Promise<string | null>;
 };
 
-const inputClass = "rounded-md border border-slate-300 px-2 py-1";
-
 /** Task form shared by create and edit. */
 export function TaskForm({
   stages,
@@ -138,69 +139,55 @@ export function TaskForm({
     id: field,
     "aria-invalid": !!errors[field],
     "aria-describedby": errors[field] ? `${field}-error` : undefined,
-    className: inputClass,
     ...register(field),
   });
 
-  const fieldError = (field: FieldName) =>
-    errors[field] && (
-      <p id={`${field}-error`} className="text-sm text-red-700">
-        {errors[field]?.message}
-      </p>
-    );
+  const fieldError = (field: FieldName) => ({ error: errors[field]?.message, errorId: `${field}-error` });
 
   return (
-    <form onSubmit={handleSubmit(submit)} noValidate className="mt-6 flex flex-col gap-4">
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor="name">Nombre *</label>
-        <input {...fieldProps("name")} maxLength={200} />
-        {fieldError("name")}
-      </div>
+    <form onSubmit={handleSubmit(submit)} noValidate className="flex max-w-[720px] flex-col gap-4">
+      <Field label="Nombre" htmlFor="name" {...fieldError("name")}>
+        <TextInput {...fieldProps("name")} maxLength={200} placeholder="Ej.: Bocetar logotipo" />
+      </Field>
 
-      {hasStages && (
-        <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor="stageId">Etapa *</label>
-          <select {...fieldProps("stageId")}>
-            <option value="">Elegí una etapa</option>
-            {stages.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
+      <div className="grid gap-4 sm:grid-cols-2">
+        {hasStages && (
+          <Field label="Etapa" htmlFor="stageId" {...fieldError("stageId")}>
+            <Select {...fieldProps("stageId")}>
+              <option value="">Elegí una etapa</option>
+              {stages.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <Field label="Estado" htmlFor="status">
+          <Select id="status" {...register("status")}>
+            {Object.entries(STATUS_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
               </option>
             ))}
-          </select>
-          {fieldError("stageId")}
-        </div>
-      )}
+          </Select>
+        </Field>
+      </div>
 
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor="description">Descripción</label>
-        <textarea {...fieldProps("description")} maxLength={2000} />
-        {fieldError("description")}
+      <Field label="Descripción (opcional)" htmlFor="description" {...fieldError("description")}>
+        <TextArea {...fieldProps("description")} maxLength={2000} placeholder="Qué hay que hacer" />
+      </Field>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Horas estimadas (opcional)" htmlFor="estimatedHours" {...fieldError("estimatedHours")}>
+          <TextInput {...fieldProps("estimatedHours")} type="number" min={0} max={MAX_HOURS} step={0.25} placeholder="Ej.: 6" />
+        </Field>
+        <Field label="Entrega (opcional)" htmlFor="dueDate" {...fieldError("dueDate")}>
+          <DateInput {...fieldProps("dueDate")} />
+        </Field>
       </div>
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor="status">Estado</label>
-        <select id="status" {...register("status")} className={inputClass}>
-          {Object.entries(STATUS_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor="estimatedHours">Horas estimadas</label>
-        <input {...fieldProps("estimatedHours")} type="number" min={0} max={MAX_HOURS} step={0.25} />
-        {fieldError("estimatedHours")}
-      </div>
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor="dueDate">Fecha de entrega</label>
-        <input {...fieldProps("dueDate")} type="date" />
-        {fieldError("dueDate")}
-      </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" {...register("hasDeliverable")} />
-        La tarea tiene entregable
-      </label>
+
+      <Checkbox label="La tarea tiene entregable" {...register("hasDeliverable")} />
 
       <Controller
         control={control}
@@ -210,29 +197,19 @@ export function TaskForm({
         )}
       />
 
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor="comments">Comentarios</label>
-        <textarea {...fieldProps("comments")} maxLength={2000} />
-        {fieldError("comments")}
-      </div>
+      <Field label="Comentarios (opcional)" htmlFor="comments" {...fieldError("comments")}>
+        <TextArea {...fieldProps("comments")} maxLength={2000} />
+      </Field>
 
-      {submitError && (
-        <p role="alert" className="text-sm text-red-700">
-          {submitError}
-        </p>
-      )}
+      {submitError && <Alert>{submitError}</Alert>}
 
-      <div className="flex items-center gap-4">
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="w-fit rounded-md bg-slate-900 px-4 py-2 text-sm text-white hover:bg-slate-700 disabled:opacity-50"
-        >
+      <div className="flex flex-wrap items-center gap-2 pt-2">
+        <Button type="submit" disabled={isSubmitting}>
           {isSubmitting ? submittingLabel : submitLabel}
-        </button>
-        <Link href={cancelHref} className="text-sm text-slate-600 hover:underline">
+        </Button>
+        <ButtonLink variant="ghost" href={cancelHref}>
           Cancelar
-        </Link>
+        </ButtonLink>
       </div>
     </form>
   );

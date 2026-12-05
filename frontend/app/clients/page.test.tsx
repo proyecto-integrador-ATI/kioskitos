@@ -51,7 +51,7 @@ describe("ClientsPage", () => {
 
     const link = await screen.findByRole("link", { name: /Acme/ });
     expect(link).toHaveAttribute("href", "/clients/c1");
-    const card = within(link);
+    const card = within(link.closest("li")!);
     expect(card.getByText("Ana")).toBeInTheDocument();
     expect(card.getByText("ana@acme.com")).toBeInTheDocument();
     expect(card.getByText("099123456")).toBeInTheDocument();
@@ -63,7 +63,7 @@ describe("ClientsPage", () => {
     apiFetch.mockResolvedValueOnce([BARE]);
     render(<ClientsPage />);
 
-    const card = within(await screen.findByRole("link", { name: /Sin datos/ }));
+    const card = within((await screen.findByRole("link", { name: /Sin datos/ })).closest("li")!);
     expect(card.getAllByText("—")).toHaveLength(4);
   });
 
@@ -72,7 +72,8 @@ describe("ClientsPage", () => {
     render(<ClientsPage />);
 
     expect(await screen.findByText("Todavía no registraste clientes.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Registrá tu primer cliente" })).toHaveAttribute(
+    expect(screen.getByText("Registrá tu primer cliente para empezar a organizar sus proyectos.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Registrar cliente" })).toHaveAttribute(
       "href",
       "/clients/new",
     );
@@ -102,5 +103,27 @@ describe("ClientsPage", () => {
     render(<ClientsPage />);
     await screen.findByRole("link", { name: /Acme/ });
     expect(screen.queryByText("Eliminamos a Estudio Sur.")).not.toBeInTheDocument();
+  });
+
+  it("filters the clients by client or contact name, ignoring accents", async () => {
+    apiFetch.mockResolvedValueOnce([ACME, { ...BARE, name: "Café Sur" }]);
+    render(<ClientsPage />);
+    await screen.findByRole("link", { name: /Acme/ });
+
+    await userEvent.type(screen.getByLabelText("Buscar"), "cafe");
+    expect(screen.queryByRole("link", { name: /Acme/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Café Sur" })).toBeInTheDocument();
+
+    await userEvent.clear(screen.getByLabelText("Buscar"));
+    await userEvent.type(screen.getByLabelText("Buscar"), "ana");
+    expect(screen.getByRole("link", { name: /Acme/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Café Sur" })).not.toBeInTheDocument();
+  });
+
+  it("links to create a client from the header", async () => {
+    apiFetch.mockResolvedValueOnce([ACME]);
+    render(<ClientsPage />);
+
+    expect(await screen.findByRole("link", { name: "Nuevo cliente" })).toHaveAttribute("href", "/clients/new");
   });
 });

@@ -1,5 +1,6 @@
 import { apiFetch } from "./api";
 import { getToken } from "./auth";
+import { formatShortDate } from "./dates";
 
 export type ProjectStatus =
   | "Planning"
@@ -109,6 +110,22 @@ export const updateProject = (id: string, input: UpdateProjectInput) =>
     body: JSON.stringify(input),
   });
 
+/**
+ * Changes only the status from the badge menu. The API has no dedicated endpoint, so the
+ * project's current general data is sent back unchanged with the new status.
+ */
+export const changeProjectStatus = (project: Project, status: ProjectStatus) =>
+  updateProject(project.id, {
+    clientId: project.clientId,
+    name: project.name,
+    description: project.description ?? undefined,
+    objectives: project.objectives ?? undefined,
+    scope: project.scope ?? undefined,
+    status,
+    dueDate: project.dueDate ?? undefined,
+    tags: project.tags.map((t) => t.name),
+  });
+
 export const getProject = (id: string) =>
   apiFetch<Project>(`/api/projects/${id}`, { headers: authHeaders() });
 
@@ -139,13 +156,7 @@ export function stageDetails(
 ): string[] {
   return [
     stage.estimatedHours != null && `${hoursFormat.format(stage.estimatedHours)} h estimadas`,
-    stage.dueDate && `Entrega: ${formatDate(stage.dueDate)}`,
+    stage.dueDate && `Entrega ${formatShortDate(stage.dueDate)}`,
     stage.hasDeliverable && "Con entregable",
   ].filter((detail): detail is string => typeof detail === "string");
-}
-
-/** "2027-03-01" → "01/03/2027". Done by hand to avoid time zone shifts. */
-export function formatDate(date: string): string {
-  const [year, month, day] = date.split("-");
-  return `${day}/${month}/${year}`;
 }

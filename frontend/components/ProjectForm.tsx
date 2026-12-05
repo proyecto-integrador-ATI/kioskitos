@@ -1,7 +1,6 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import Link from "next/link";
 import { useLayoutEffect, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -15,6 +14,11 @@ import {
   type Stage,
   type StageInput,
 } from "../services/projects";
+import { Button, ButtonLink } from "./Button";
+import { Checkbox } from "./Checkbox";
+import { Alert } from "./Feedback";
+import { DateInput, Field, Select, TextArea, TextInput } from "./Field";
+import { StageDraftRow } from "./StageDraftRow";
 import { StageModal } from "./StageModal";
 import { TagSelector } from "./TagSelector";
 
@@ -112,11 +116,11 @@ function toErrorMessage(err: unknown, failureMessage: string) {
 type TextField = "name" | "description" | "objectives" | "scope" | "dueDate";
 
 type Props = {
-  /** "edit" lets the user change the client and hides the stages, which are not edited. */
+  /** "edit" hides the stages, which are not edited there. */
   mode: "create" | "edit";
   defaultValues: ProjectFormValues;
   availableTags: string[];
-  /** Clients the project can be moved to (edit mode). */
+  /** Clients to pick from; the client field is shown only when there are some. */
   clients?: ClientSummary[];
   submitLabel: string;
   submittingLabel: string;
@@ -125,8 +129,6 @@ type Props = {
   onSubmit: (data: ProjectFormData) => Promise<void>;
   cancelHref?: string;
 };
-
-const inputClass = "rounded-md border border-slate-300 px-2 py-1";
 
 export function ProjectForm({
   mode,
@@ -198,184 +200,141 @@ export function ProjectForm({
     id: field,
     "aria-invalid": !!errors[field],
     "aria-describedby": errors[field] ? `${field}-error` : undefined,
-    className: inputClass,
     ...register(field),
   });
 
-  const fieldError = (field: TextField) =>
-    errors[field] && (
-      <p id={`${field}-error`} className="text-sm text-red-700">
-        {errors[field]?.message}
-      </p>
-    );
+  const fieldError = (field: TextField | "clientId") => ({
+    error: errors[field]?.message,
+    errorId: `${field}-error`,
+  });
 
   return (
     <>
-    <form onSubmit={handleSubmit(submit)} noValidate className="mt-6 flex flex-col gap-4">
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor="name">Nombre *</label>
-        <input {...fieldProps("name")} maxLength={200} />
-        {fieldError("name")}
-      </div>
+      <form onSubmit={handleSubmit(submit)} noValidate className="flex max-w-[720px] flex-col gap-4">
+        <Field label="Nombre" htmlFor="name" {...fieldError("name")}>
+          <TextInput {...fieldProps("name")} maxLength={200} placeholder="Ej.: Identidad visual" />
+        </Field>
 
-      {mode === "edit" && (
-        <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor="clientId">Cliente *</label>
-          <select id="clientId" {...register("clientId")} className={inputClass}>
-            {clients.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          {errors.clientId && <p className="text-sm text-red-700">{errors.clientId.message}</p>}
+        <div className="grid gap-4 sm:grid-cols-2">
+          {clients.length > 0 && (
+            <Field label="Cliente" htmlFor="clientId" {...fieldError("clientId")}>
+              <Select
+                id="clientId"
+                aria-invalid={!!errors.clientId}
+                aria-describedby={errors.clientId ? "clientId-error" : undefined}
+                {...register("clientId")}
+              >
+                <option value="">Elegí un cliente</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
+          <Field label="Entrega (opcional)" htmlFor="dueDate" {...fieldError("dueDate")}>
+            <DateInput {...fieldProps("dueDate")} />
+          </Field>
         </div>
-      )}
 
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor="description">Descripción</label>
-        <textarea {...fieldProps("description")} maxLength={2000} />
-        {fieldError("description")}
-      </div>
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor="objectives">Objetivos</label>
-        <textarea {...fieldProps("objectives")} maxLength={2000} />
-        {fieldError("objectives")}
-      </div>
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor="scope">Alcance</label>
-        <textarea {...fieldProps("scope")} maxLength={2000} />
-        {fieldError("scope")}
-      </div>
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor="status">Estado</label>
-        <select id="status" {...register("status")} className={inputClass}>
-          {Object.entries(STATUS_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor="dueDate">Fecha de entrega</label>
-        <input {...fieldProps("dueDate")} type="date" />
-        {fieldError("dueDate")}
-      </div>
+        <Field label="Descripción (opcional)" htmlFor="description" {...fieldError("description")}>
+          <TextArea {...fieldProps("description")} maxLength={2000} placeholder="De qué se trata el proyecto" />
+        </Field>
 
-      {mode === "create" && (
-        <>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" {...register("hasStages")} />
-            El proyecto tiene etapas
-          </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Objetivos (opcional)" htmlFor="objectives" {...fieldError("objectives")}>
+            <TextArea {...fieldProps("objectives")} maxLength={2000} placeholder="Qué se busca lograr" />
+          </Field>
+          <Field label="Alcance (opcional)" htmlFor="scope" {...fieldError("scope")}>
+            <TextArea {...fieldProps("scope")} maxLength={2000} placeholder="Qué incluye" />
+          </Field>
+        </div>
 
-          {hasStages && (
-            <section aria-labelledby="stages-title" className="flex flex-col gap-2 text-sm">
-              <h2 id="stages-title" className="font-medium">
-                Etapas
-              </h2>
-              {stages.length > 0 ? (
-                <ol className="flex flex-col gap-2">
-                  {stages.map((stage, index) => {
-                    const details = stageDetails(stage);
-                    return (
-                      <li
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Estado" htmlFor="status">
+            <Select id="status" {...register("status")}>
+              {Object.entries(STATUS_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+
+        <Controller
+          control={control}
+          name="tags"
+          render={({ field }) => (
+            <TagSelector available={availableTags} value={field.value} onChange={field.onChange} />
+          )}
+        />
+
+        {mode === "create" && (
+          <>
+            <Checkbox label="El proyecto tiene etapas" {...register("hasStages")} />
+
+            {hasStages && (
+              <section aria-labelledby="stages-title" className="flex flex-col gap-2">
+                <h2 id="stages-title" className="sr-only">
+                  Etapas
+                </h2>
+                {stages.length > 0 ? (
+                  <ol className="flex flex-col gap-2">
+                    {stages.map((stage, index) => (
+                      <StageDraftRow
                         // Types are unique within the project, so the name identifies the stage.
                         key={stage.stageName.toLowerCase()}
-                        className="flex items-start justify-between gap-4 rounded-md border border-slate-300 p-3"
-                      >
-                        <div>
-                          {index + 1}. {stage.stageName}{" "}
-                          <span className="text-slate-500">({STATUS_LABELS[stage.status]})</span>
-                          {details.length > 0 && (
-                            <span className="block text-slate-500">{details.join(" · ")}</span>
-                          )}
-                          {stage.description && (
-                            <span className="block whitespace-pre-line">{stage.description}</span>
-                          )}
-                        </div>
-                        <div className="flex shrink-0 gap-3">
-                          <button
-                            type="button"
-                            aria-label={`Editar la etapa ${stage.stageName}`}
-                            onClick={() => setStageDialog({ kind: "editing", index })}
-                            className="text-slate-600 hover:underline"
-                          >
-                            Editar
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Quitar la etapa ${stage.stageName}`}
-                            onClick={() => setStages(stages.filter((_, i) => i !== index))}
-                            className="text-red-700 hover:underline"
-                          >
-                            Quitar
-                          </button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ol>
-              ) : (
-                <p className="text-slate-500">Todavía no agregaste etapas.</p>
-              )}
-              <button
-                type="button"
-                onClick={() => setStageDialog({ kind: "adding" })}
-                className="w-fit rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-100"
-              >
-                Agregar etapa
-              </button>
-              {errors.stages && (
-                <p role="alert" className="text-red-700">
-                  {errors.stages.message}
-                </p>
-              )}
-            </section>
+                        position={index + 1}
+                        name={stage.stageName}
+                        meta={[STATUS_LABELS[stage.status], ...stageDetails(stage)].join(" · ")}
+                        description={stage.description}
+                        onEdit={() => setStageDialog({ kind: "editing", index })}
+                        onRemove={() => setStages(stages.filter((_, i) => i !== index))}
+                      />
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="text-small text-secondary">Todavía no agregaste etapas.</p>
+                )}
+                <Button
+                  variant="secondary"
+                  icon="plus"
+                  onClick={() => setStageDialog({ kind: "adding" })}
+                  className="w-fit"
+                >
+                  Agregar etapa
+                </Button>
+                {errors.stages && <Alert>{errors.stages.message}</Alert>}
+              </section>
+            )}
+          </>
+        )}
+
+        {submitError && <Alert>{submitError}</Alert>}
+
+        <div className="flex flex-wrap items-center gap-2 pt-2">
+          <Button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? submittingLabel : submitLabel}
+          </Button>
+          {cancelHref && (
+            <ButtonLink variant="ghost" href={cancelHref}>
+              Cancelar
+            </ButtonLink>
           )}
-        </>
+        </div>
+      </form>
+
+      {/* Outside the form: the dialog has its own form, and forms cannot be nested. */}
+      {stageDialog.kind !== "closed" && (
+        <StageModal
+          stage={stageDialog.kind === "editing" ? stages[stageDialog.index] : undefined}
+          unavailableStageNames={unavailableStageNames}
+          onSave={saveStage}
+          onClose={() => setStageDialog({ kind: "closed" })}
+        />
       )}
-
-      <Controller
-        control={control}
-        name="tags"
-        render={({ field }) => (
-          <TagSelector available={availableTags} value={field.value} onChange={field.onChange} />
-        )}
-      />
-
-      {submitError && (
-        <p role="alert" className="text-sm text-red-700">
-          {submitError}
-        </p>
-      )}
-
-      <div className="flex items-center gap-4">
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="w-fit rounded-md bg-slate-900 px-4 py-2 text-sm text-white hover:bg-slate-700 disabled:opacity-50"
-        >
-          {isSubmitting ? submittingLabel : submitLabel}
-        </button>
-        {cancelHref && (
-          <Link href={cancelHref} className="text-sm text-slate-600 hover:underline">
-            Cancelar
-          </Link>
-        )}
-      </div>
-    </form>
-
-    {/* Outside the form: the dialog has its own form, and forms cannot be nested. */}
-    {stageDialog.kind !== "closed" && (
-      <StageModal
-        stage={stageDialog.kind === "editing" ? stages[stageDialog.index] : undefined}
-        unavailableStageNames={unavailableStageNames}
-        onSave={saveStage}
-        onClose={() => setStageDialog({ kind: "closed" })}
-      />
-    )}
     </>
   );
 }

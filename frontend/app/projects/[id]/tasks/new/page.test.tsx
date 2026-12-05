@@ -80,9 +80,9 @@ describe("NewTaskPage", () => {
     const user = userEvent.setup();
     render(<NewTaskPage />);
 
-    await user.type(await screen.findByLabelText("Nombre *"), "  Wireframes ");
-    expect(screen.queryByLabelText("Etapa *")).not.toBeInTheDocument();
-    await user.type(screen.getByLabelText("Horas estimadas"), "4.5");
+    await user.type(await screen.findByLabelText("Nombre"), "  Wireframes ");
+    expect(screen.queryByLabelText("Etapa")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Horas estimadas/), "4.5");
     await user.click(screen.getByLabelText("Web"));
     await user.click(screen.getByRole("button", { name: "Crear tarea" }));
 
@@ -102,7 +102,7 @@ describe("NewTaskPage", () => {
     const user = userEvent.setup();
     render(<NewTaskPage />);
 
-    await user.type(await screen.findByLabelText("Nombre *"), "Wireframes");
+    await user.type(await screen.findByLabelText("Nombre"), "Wireframes");
     await user.click(screen.getByRole("button", { name: "Crear tarea" }));
 
     expect(await screen.findByText("Elegí una etapa.")).toBeInTheDocument();
@@ -115,8 +115,8 @@ describe("NewTaskPage", () => {
     const user = userEvent.setup();
     render(<NewTaskPage />);
 
-    expect(await screen.findByLabelText("Etapa *")).toHaveValue("s2");
-    await user.type(screen.getByLabelText("Nombre *"), "Wireframes");
+    expect(await screen.findByLabelText("Etapa")).toHaveValue("s2");
+    await user.type(screen.getByLabelText("Nombre"), "Wireframes");
     await user.click(screen.getByRole("button", { name: "Crear tarea" }));
 
     expect(postedBody().stageId).toBe("s2");
@@ -127,8 +127,8 @@ describe("NewTaskPage", () => {
     const user = userEvent.setup();
     render(<NewTaskPage />);
 
-    await user.type(await screen.findByLabelText("Nombre *"), "Wireframes");
-    await user.type(screen.getByLabelText("Horas estimadas"), "-2");
+    await user.type(await screen.findByLabelText("Nombre"), "Wireframes");
+    await user.type(screen.getByLabelText(/^Horas estimadas/), "-2");
     await user.click(screen.getByRole("button", { name: "Crear tarea" }));
 
     expect(await screen.findByText("Ingresá un número de horas entre 0 y 9999,99.")).toBeInTheDocument();
@@ -142,11 +142,11 @@ describe("NewTaskPage", () => {
     const user = userEvent.setup();
     render(<NewTaskPage />);
 
-    await user.type(await screen.findByLabelText("Nombre *"), "Wireframes");
+    await user.type(await screen.findByLabelText("Nombre"), "Wireframes");
     await user.click(screen.getByRole("button", { name: "Crear tarea" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("El proyecto no existe.");
-    expect(screen.getByLabelText("Nombre *")).toHaveValue("Wireframes");
+    expect(screen.getByLabelText("Nombre")).toHaveValue("Wireframes");
     expect(push).not.toHaveBeenCalled();
   });
 

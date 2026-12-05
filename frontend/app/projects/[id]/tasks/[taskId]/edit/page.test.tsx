@@ -88,14 +88,14 @@ describe("EditTaskPage", () => {
 
     render(<EditTaskPage />);
 
-    expect(await screen.findByLabelText("Nombre *")).toHaveValue("Wireframes");
-    expect(screen.getByLabelText("Etapa *")).toHaveValue("s1");
-    expect(screen.getByLabelText("Descripción")).toHaveValue("Home and contact");
+    expect(await screen.findByLabelText("Nombre")).toHaveValue("Wireframes");
+    expect(screen.getByLabelText("Etapa")).toHaveValue("s1");
+    expect(screen.getByLabelText(/^Descripción/)).toHaveValue("Home and contact");
     expect(screen.getByLabelText("Estado")).toHaveValue("InProgress");
-    expect(screen.getByLabelText("Horas estimadas")).toHaveValue(4);
-    expect(screen.getByLabelText("Fecha de entrega")).toHaveValue("2027-03-01");
+    expect(screen.getByLabelText(/^Horas estimadas/)).toHaveValue(4);
+    expect(screen.getByLabelText(/^Entrega/)).toHaveValue("2027-03-01");
     expect(screen.getByLabelText("La tarea tiene entregable")).toBeChecked();
-    expect(screen.getByLabelText("Comentarios")).toHaveValue("Ask for the logo");
+    expect(screen.getByLabelText(/^Comentarios/)).toHaveValue("Ask for the logo");
     expect(screen.getByText("Web")).toBeInTheDocument();
     expect(screen.queryByLabelText(/Horas registradas/)).not.toBeInTheDocument();
   });
@@ -104,10 +104,10 @@ describe("EditTaskPage", () => {
     mockApi(PROJECT, () => Promise.resolve({ ...TASK, name: "Landing", stageId: "s2" }));
 
     render(<EditTaskPage />);
-    const name = await screen.findByLabelText("Nombre *");
+    const name = await screen.findByLabelText("Nombre");
     await userEvent.clear(name);
     await userEvent.type(name, "Landing");
-    await userEvent.selectOptions(screen.getByLabelText("Etapa *"), "Desarrollo");
+    await userEvent.selectOptions(screen.getByLabelText("Etapa"), "Desarrollo");
     await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
 
     expect(push).toHaveBeenCalledWith("/projects/p1/tasks/t1");
@@ -130,7 +130,7 @@ describe("EditTaskPage", () => {
     mockApi(PROJECT, () => Promise.resolve(TASK));
 
     render(<EditTaskPage />);
-    await userEvent.clear(await screen.findByLabelText("Nombre *"));
+    await userEvent.clear(await screen.findByLabelText("Nombre"));
     await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
 
     expect(await screen.findByText("El nombre es obligatorio.")).toBeInTheDocument();
@@ -143,7 +143,7 @@ describe("EditTaskPage", () => {
     );
 
     render(<EditTaskPage />);
-    const name = await screen.findByLabelText("Nombre *");
+    const name = await screen.findByLabelText("Nombre");
     await userEvent.clear(name);
     await userEvent.type(name, "Landing");
     await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../../../../../services/apiError";
@@ -72,18 +72,17 @@ describe("TaskPage", () => {
 
     render(<TaskPage />);
 
-    expect(await screen.findByRole("heading", { name: "Wireframes" })).toBeInTheDocument();
-    expect(screen.getByText("En revisión")).toBeInTheDocument();
-    expect(screen.getByText("01/03/2027")).toBeInTheDocument();
-    expect(screen.getByText("4 h estimadas / 0 h registradas")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Wireframes" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Estado de Wireframes")).toHaveValue("InReview");
+    expect(screen.getByText("1 mar 2027")).toBeInTheDocument();
+    expect(screen.getByText("4 h estimadas · 0 h registradas")).toBeInTheDocument();
     expect(screen.getByText("Sí")).toBeInTheDocument();
-    expect(screen.getByText("Web")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Etiquetas" })).getByText("Web")).toBeInTheDocument();
     expect(screen.getByText("Home and contact")).toBeInTheDocument();
     expect(screen.getByText("Ask for the logo")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Volver a Diseño/ })).toHaveAttribute(
-      "href",
-      "/projects/p1/stages/s1",
-    );
+    const breadcrumb = within(screen.getByRole("navigation", { name: "Ruta" }));
+    expect(breadcrumb.getByRole("link", { name: "Diseño" })).toHaveAttribute("href", "/projects/p1/stages/s1");
+    expect(breadcrumb.getByRole("link", { name: "Website" })).toHaveAttribute("href", "/projects/p1");
     expect(apiFetch).toHaveBeenCalledWith("/api/projects/p1/tasks/t1", expect.anything());
   });
 
@@ -105,7 +104,10 @@ describe("TaskPage", () => {
 
     render(<TaskPage />);
 
-    expect(await screen.findByRole("link", { name: /Volver a Website/ })).toHaveAttribute("href", "/projects/p1");
+    await screen.findByRole("heading", { level: 1, name: "Wireframes" });
+    const breadcrumb = within(screen.getByRole("navigation", { name: "Ruta" }));
+    expect(breadcrumb.getByRole("link", { name: "Website" })).toHaveAttribute("href", "/projects/p1");
+    expect(breadcrumb.queryByRole("link", { name: "Diseño" })).not.toBeInTheDocument();
     expect(screen.queryByText("Etapa")).not.toBeInTheDocument();
   });
 

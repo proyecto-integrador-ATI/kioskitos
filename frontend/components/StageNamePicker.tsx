@@ -2,6 +2,8 @@
 
 import { useId, useState, type KeyboardEvent } from "react";
 import { STAGE_NAME_MAX_LENGTH } from "../services/projects";
+import { controlClass } from "./Field";
+import { Icon } from "./Icon";
 
 type StageNamePickerProps = {
   /** Focuses the field on mount, e.g. as the first field of a dialog. */
@@ -111,37 +113,40 @@ export function StageNamePicker({
 
   return (
     <div className="relative flex flex-col gap-1">
-      <label htmlFor={id} className="text-small font-medium text-green">
+      <label htmlFor={id} className="text-small-strong text-green">
         Tipo de etapa
       </label>
-      <input
-        id={id}
-        autoFocus={autoFocus}
-        role="combobox"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-autocomplete="list"
-        aria-activedescendant={activeOption ? `${id}-option-${active}` : undefined}
-        aria-invalid={errorId ? true : undefined}
-        aria-describedby={errorId}
-        autoComplete="off"
-        placeholder="Buscá o creá un tipo"
-        value={query}
-        maxLength={STAGE_NAME_MAX_LENGTH}
-        onChange={(e) => type(e.target.value)}
-        // Not on focus: the dialog focuses this field when it opens and the list would cover the form.
-        onClick={() => setOpen(true)}
-        onBlur={onBlur}
-        onKeyDown={onKeyDown}
-        className="rounded-[10px] border border-green bg-white px-3 py-2 text-small"
-      />
+      <div className="relative">
+        <input
+          id={id}
+          autoFocus={autoFocus}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={activeOption ? `${id}-option-${active}` : undefined}
+          aria-invalid={errorId ? true : undefined}
+          aria-describedby={errorId}
+          autoComplete="off"
+          placeholder="Buscá o creá un tipo"
+          value={query}
+          maxLength={STAGE_NAME_MAX_LENGTH}
+          onChange={(e) => type(e.target.value)}
+          // Not on focus: the dialog focuses this field when it opens and the list would cover the form.
+          onClick={() => setOpen(true)}
+          onBlur={onBlur}
+          onKeyDown={onKeyDown}
+          className={`${controlClass} pr-9`}
+        />
+        <Icon name="chevron-down" size={16} className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2" />
+      </div>
 
       {open && options.length > 0 && (
         <ul
           id={listId}
           role="listbox"
           aria-label="Tipos de etapa"
-          className="absolute top-full z-10 mt-1 max-h-56 w-full overflow-auto rounded-[10px] border border-green bg-white py-1 text-small shadow"
+          className="absolute top-full z-10 mt-1 max-h-56 w-full overflow-auto rounded-md border border-line-strong bg-cream py-1 text-small text-green shadow"
         >
           {options.map((option, i) => {
             const disabled = option.kind === "existing" && option.disabled;
@@ -158,7 +163,7 @@ export function StageNamePicker({
                   pick(option);
                 }}
                 onMouseEnter={() => setActive(i)}
-                className={`cursor-pointer px-3 py-1 ${i === active ? "bg-cream" : ""} ${
+                className={`cursor-pointer px-3 py-1.5 ${i === active ? "bg-selected" : ""} ${
                   disabled ? "cursor-not-allowed opacity-50" : ""
                 }`}
               >
@@ -176,7 +181,7 @@ export function StageNamePicker({
         </ul>
       )}
 
-      {isNew && <p className="text-small text-green">Se va a crear el tipo «{value.trim()}».</p>}
+      {isNew && <p className="text-caption text-secondary">Se va a crear el tipo «{value.trim()}».</p>}
     </div>
   );
 }

@@ -64,14 +64,13 @@ describe("ProjectsPage", () => {
     apiFetch.mockResolvedValueOnce([WEBSITE]);
     render(<ProjectsPage />);
 
-    expect(await screen.findByRole("link", { name: "Website" })).toHaveAttribute(
-      "href",
-      "/projects/p1?from=projects",
-    );
-    expect(screen.getByRole("link", { name: "Acme" })).toHaveAttribute("href", "/clients/c1");
-    expect(screen.getByText("En curso")).toBeInTheDocument();
-    expect(screen.getByText("01/03/2027")).toBeInTheDocument();
-    const tags = within(screen.getByRole("list", { name: "Etiquetas" }));
+    const link = await screen.findByRole("link", { name: "Website" });
+    expect(link).toHaveAttribute("href", "/projects/p1?from=projects");
+    const row = within(link.closest("li")!);
+    expect(row.getByRole("link", { name: "Acme" })).toHaveAttribute("href", "/clients/c1");
+    expect(row.getByText("En curso")).toBeInTheDocument();
+    expect(row.getByText("1 mar")).toBeInTheDocument();
+    const tags = within(row.getByRole("list", { name: "Etiquetas" }));
     expect(tags.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Branding", "web"]);
     expect(apiFetch).toHaveBeenCalledWith("/api/projects", expect.anything());
   });
@@ -80,19 +79,66 @@ describe("ProjectsPage", () => {
     apiFetch.mockResolvedValueOnce([BARE]);
     render(<ProjectsPage />);
 
-    await screen.findByRole("link", { name: "Logo" });
-    expect(screen.getByText("—")).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Etiquetas" })).not.toBeInTheDocument();
+    const row = within((await screen.findByRole("link", { name: "Logo" })).closest("li")!);
+    expect(row.getByText("Sin fecha")).toBeInTheDocument();
+    expect(row.queryByRole("list", { name: "Etiquetas" })).not.toBeInTheDocument();
   });
 
-  it("shows an empty state pointing to the clients", async () => {
-    apiFetch.mockResolvedValueOnce([]);
+  it("hides finished and discarded projects by default and filters by status", async () => {
+    apiFetch.mockResolvedValueOnce([WEBSITE, { ...BARE, status: "Finished" }]);
+    render(<ProjectsPage />);
+
+    await screen.findByRole("link", { name: "Website" });
+    expect(screen.queryByRole("link", { name: "Logo" })).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("Estado"), "Finished");
+    expect(screen.getByRole("link", { name: "Logo" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Website" })).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("Estado"), "Todos los estados");
+    expect(screen.getByRole("link", { name: "Logo" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Website" })).toBeInTheDocument();
+  });
+
+  it("filters by client and by name", async () => {
+    apiFetch.mockResolvedValueOnce([WEBSITE, BARE]);
+    render(<ProjectsPage />);
+    await screen.findByRole("link", { name: "Website" });
+
+    await userEvent.selectOptions(screen.getByLabelText("Cliente"), "Globex");
+    expect(screen.queryByRole("link", { name: "Website" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Logo" })).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("Cliente"), "Todos los clientes");
+    await userEvent.type(screen.getByLabelText("Buscar"), "web");
+    expect(screen.getByRole("link", { name: "Website" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Logo" })).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("Buscar"), "zzz");
+    expect(screen.getByText("No hay proyectos que coincidan con los filtros.")).toBeInTheDocument();
+  });
+
+  it("shows an empty state with a link to create a project when there are clients", async () => {
+    apiFetch.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "c1", name: "Luna Café" }]);
+    render(<ProjectsPage />);
+
+    expect(await screen.findByText("Todavía no tenés proyectos.")).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith("/api/clients", expect.anything());
+    expect(screen.getByRole("link", { name: "Crear proyecto" })).toHaveAttribute("href", "/projects/new");
+    expect(screen.getByRole("link", { name: "Nuevo proyecto" })).toHaveAttribute("href", "/projects/new");
+  });
+
+  it("invites to register a client first when there are no projects nor clients", async () => {
+    apiFetch.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
     render(<ProjectsPage />);
 
     expect(await screen.findByText("Todavía no tenés proyectos.")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "Elegí un cliente para crear tu primer proyecto" }),
-    ).toHaveAttribute("href", "/clients");
+      screen.getByText("Cada proyecto pertenece a un cliente: empezá registrando el primero."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Registrar cliente" })).toHaveAttribute("href", "/clients/new");
+    expect(screen.queryByRole("link", { name: "Crear proyecto" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Nuevo proyecto" })).not.toBeInTheDocument();
   });
 
   it("shows an error and retries loading", async () => {
