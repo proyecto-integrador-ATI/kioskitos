@@ -13,6 +13,11 @@ import {
   type ProjectStatus,
   type StageInput,
 } from "../services/projects";
+import { Button } from "./Button";
+import { Checkbox } from "./Checkbox";
+import { Alert } from "./Feedback";
+import { DateInput, Field, Select, TextArea, TextInput } from "./Field";
+import { Modal, ModalActions } from "./Modal";
 import { StageNamePicker } from "./StageNamePicker";
 
 const HOURS_MESSAGE = "Las horas estimadas deben ser un número entre 0 y 999999,99.";
@@ -79,8 +84,6 @@ function toFormValues(stage: StageInput): FormInput {
   };
 }
 
-const inputClass = "rounded-[10px] border border-green bg-white px-3 py-2 text-small";
-const labelClass = "text-small font-medium text-green";
 
 type StageModalProps = {
   /** Stage being edited, to fill the form with it. Omitted to add a new stage. */
@@ -145,27 +148,15 @@ export function StageModal({ stage, unavailableStageNames, onSave, onClose }: St
 
   const fieldError = (name: keyof FormInput) =>
     errors[name] && (
-      <p id={field(`${name}-error`)} className="text-small text-red">
+      <p id={field(`${name}-error`)} className="text-caption text-red">
         {errors[name]?.message}
       </p>
     );
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-6"
-      onKeyDown={(e) => e.key === "Escape" && close()}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={field("title")}
-        className="w-full max-w-lg rounded-[20px] border border-green bg-cream p-6 text-green"
-      >
-        <h2 id={field("title")} className="text-normal font-bold">
-          {title}
-        </h2>
-
-        <form onSubmit={handleSubmit(onSubmit)} noValidate className="mt-4 flex flex-col gap-4">
+    <Modal title={title} onClose={close} busy={isSubmitting}>
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-6">
+        <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
             <Controller
               control={control}
@@ -184,88 +175,66 @@ export function StageModal({ stage, unavailableStageNames, onSave, onClose }: St
             {fieldError("stageName")}
           </div>
 
-          <div className="flex flex-col gap-1">
-            <label htmlFor={field("description")} className={labelClass}>
-              Descripción
-            </label>
-            <textarea
+          <Field
+            label="Descripción (opcional)"
+            htmlFor={field("description")}
+            error={errors.description?.message}
+            errorId={field("description-error")}
+          >
+            <TextArea
               id={field("description")}
-              rows={3}
               maxLength={STAGE_DESCRIPTION_MAX_LENGTH}
-              className={inputClass}
+              placeholder="Qué incluye esta etapa"
               {...describedBy("description")}
               {...register("description")}
             />
-            {fieldError("description")}
-          </div>
+          </Field>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1">
-              <label htmlFor={field("status")} className={labelClass}>
-                Estado
-              </label>
-              <select id={field("status")} className={inputClass} {...register("status")}>
+            <Field label="Estado" htmlFor={field("status")}>
+              <Select id={field("status")} {...register("status")}>
                 {Object.entries(STATUS_LABELS).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
                 ))}
-              </select>
-            </div>
+              </Select>
+            </Field>
 
-            <div className="flex flex-col gap-1">
-              <label htmlFor={field("estimatedHours")} className={labelClass}>
-                Horas estimadas
-              </label>
-              <input
+            <Field
+              label="Horas estimadas (opcional)"
+              htmlFor={field("estimatedHours")}
+              error={errors.estimatedHours?.message}
+              errorId={field("estimatedHours-error")}
+            >
+              <TextInput
                 id={field("estimatedHours")}
                 inputMode="decimal"
                 placeholder="Ej.: 12,5"
-                className={inputClass}
                 {...describedBy("estimatedHours")}
                 {...register("estimatedHours")}
               />
-              {fieldError("estimatedHours")}
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label htmlFor={field("dueDate")} className={labelClass}>
-                Fecha de entrega
-              </label>
-              <input id={field("dueDate")} type="date" className={inputClass} {...register("dueDate")} />
-            </div>
-
-            <label className="flex items-center gap-2 self-end pb-2 text-small text-green">
-              <input type="checkbox" {...register("hasDeliverable")} />
-              Tiene entregable para el cliente
-            </label>
+            </Field>
           </div>
 
-          {submitError && (
-            <p role="alert" className="rounded-[10px] border border-red bg-white p-3 text-small text-red">
-              {submitError}
-            </p>
-          )}
+          <Field label="Entrega (opcional)" htmlFor={field("dueDate")}>
+            <DateInput id={field("dueDate")} {...register("dueDate")} />
+          </Field>
 
-          <div className="mt-2 flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={close}
-              disabled={isSubmitting}
-              className="rounded-full border border-green px-4 py-2 text-small font-medium text-green hover:bg-white disabled:opacity-50"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="rounded-full bg-green px-4 py-2 text-small font-medium text-white hover:opacity-90 disabled:opacity-50"
-            >
-              {isSubmitting ? "Guardando…" : editing ? "Guardar cambios" : "Agregar etapa"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          <Checkbox label="Tiene entregable para el cliente" {...register("hasDeliverable")} />
+        </div>
+
+        {submitError && <Alert>{submitError}</Alert>}
+
+        <ModalActions>
+          <Button variant="ghost" onClick={close} disabled={isSubmitting}>
+            Cancelar
+          </Button>
+          <Button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? "Guardando…" : editing ? "Guardar cambios" : "Agregar etapa"}
+          </Button>
+        </ModalActions>
+      </form>
+    </Modal>
   );
 }

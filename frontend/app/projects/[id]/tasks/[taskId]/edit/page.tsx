@@ -1,8 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { AppShell } from "../../../../../../components/AppShell";
+import { LoadError, Loading } from "../../../../../../components/Feedback";
+import { PageHeader } from "../../../../../../components/PageHeader";
 import { TaskForm, toTaskFormValues, type TaskFormOutput } from "../../../../../../components/TaskForm";
 import { ApiError } from "../../../../../../services/apiError";
 import { getToken } from "../../../../../../services/auth";
@@ -78,9 +80,13 @@ function EditTaskForm() {
     };
   }, [id, taskId, router]);
 
-  if (state.kind === "loading") return <p className="p-8 text-slate-600">Cargando…</p>;
-  if (state.kind === "error") {
-    return <p role="alert" className="p-8 text-red-700">{state.message}</p>;
+  if (state.kind !== "loaded") {
+    return (
+      <>
+        <PageHeader title="Editar tarea" breadcrumb={[{ label: "Proyectos", href: "/projects" }, { label: "Editar tarea" }]} />
+        {state.kind === "loading" ? <Loading /> : <LoadError message={state.message} />}
+      </>
+    );
   }
 
   const { project, task, version } = state;
@@ -102,12 +108,15 @@ function EditTaskForm() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-3xl p-8">
-      <Link href={detailHref} className="text-sm text-slate-600 hover:underline">
-        ← Volver a la tarea
-      </Link>
-      <h1 className="mt-4 text-2xl font-bold">Editar tarea</h1>
-      <p className="mt-1 text-sm text-slate-600">{project.name}</p>
+    <>
+      <PageHeader
+        title="Editar tarea"
+        breadcrumb={[
+          { label: "Proyectos", href: "/projects" },
+          { label: project.name, href: `/projects/${project.id}` },
+          { label: "Editar tarea" },
+        ]}
+      />
 
       <TaskForm
         key={`${task.id}-${version}`}
@@ -119,15 +128,17 @@ function EditTaskForm() {
         cancelHref={detailHref}
         onSubmit={onSubmit}
       />
-    </main>
+    </>
   );
 }
 
 export default function EditTaskPage() {
   // useParams needs a Suspense boundary because cacheComponents is enabled.
   return (
-    <Suspense fallback={<p className="p-8 text-slate-600">Cargando…</p>}>
-      <EditTaskForm />
-    </Suspense>
+    <AppShell active="Proyectos">
+      <Suspense fallback={<Loading />}>
+        <EditTaskForm />
+      </Suspense>
+    </AppShell>
   );
 }

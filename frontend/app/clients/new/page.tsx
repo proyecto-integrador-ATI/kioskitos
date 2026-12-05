@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
-import { AppHeader } from "../../../components/AppHeader";
+import { AppShell } from "../../../components/AppShell";
 import { ClientForm, EMPTY_CLIENT_FORM, type ClientFormData } from "../../../components/ClientForm";
+import { PageHeader } from "../../../components/PageHeader";
 import { getToken } from "../../../services/auth";
 import { registerClient } from "../../../services/clients";
 
@@ -23,7 +24,7 @@ export default function NewClientPage() {
     return (
       <>
         Registramos a {client.name}.{" "}
-        <Link href={`/clients/${client.id}`} className="font-bold underline">
+        <Link href={`/clients/${client.id}`} className="font-medium underline">
           Ver cliente
         </Link>
       </>
@@ -31,25 +32,19 @@ export default function NewClientPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-1 flex-col bg-ash">
-      <AppHeader />
-
-      <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-12">
-        <Link href="/clients" className="text-small text-green hover:underline">
-          ← Volver a clientes
-        </Link>
-        <h1 className="mt-4 text-header2 text-green">Registrar cliente</h1>
-        {/* useFieldArray creates random ids, so the form must not be prerendered. */}
-        {isClient && getToken() !== null && (
-          <ClientForm
-            defaultValues={EMPTY_CLIENT_FORM}
-            submitLabel="Registrar cliente"
-            submittingLabel="Registrando…"
-            failureMessage="No pudimos registrar el cliente. Probá de nuevo."
-            onSubmit={save}
-          />
-        )}
-      </main>
-    </div>
+    <AppShell active="Clientes">
+      <PageHeader title="Nuevo cliente" breadcrumb={[{ label: "Clientes", href: "/clients" }, { label: "Nuevo cliente" }]} />
+      {/* useFieldArray creates random ids, so the form must not be prerendered. */}
+      {isClient && getToken() !== null && (
+        <ClientForm
+          defaultValues={EMPTY_CLIENT_FORM}
+          submitLabel="Crear cliente"
+          submittingLabel="Creando…"
+          failureMessage="No pudimos registrar el cliente. Probá de nuevo."
+          onSubmit={save}
+          cancelHref="/clients"
+        />
+      )}
+    </AppShell>
   );
 }

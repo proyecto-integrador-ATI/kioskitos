@@ -50,6 +50,12 @@ internal sealed class InMemoryProjectRepository : IProjectRepository
                 .Select(p => new ProjectWithClientName(p, ClientNames[p.ClientId]))
                 .ToList());
 
+    /// <summary>Task counts returned by CountTasksByStageAsync, by stage id.</summary>
+    public Dictionary<Guid, int> TaskCounts { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, int>> CountTasksByStageAsync(Guid projectId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, int>>(TaskCounts);
+
     public Task SaveChangesAsync(CancellationToken ct)
     {
         SaveChangesCalls++;

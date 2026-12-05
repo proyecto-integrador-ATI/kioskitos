@@ -45,6 +45,18 @@ public sealed class ProjectRepository(AppDbContext db) : IProjectRepository
             select new ProjectWithClientName(project, client.Name))
             .ToListAsync(ct);
 
+    public async Task<IReadOnlyDictionary<Guid, int>> CountTasksByStageAsync(
+        Guid projectId, CancellationToken ct) =>
+        // Tasks only know their stage, so the project is reached by joining the stages.
+        await (
+            from task in db.Tasks
+            join stage in db.Stages on task.StageId equals stage.Id
+            where stage.ProjectId == projectId
+            select task.StageId)
+            .GroupBy(stageId => stageId)
+            .Select(g => new { StageId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.StageId, x => x.Count, ct);
+
     public Task SaveChangesAsync(CancellationToken ct) =>
         db.SaveChangesAsync(ct);
 

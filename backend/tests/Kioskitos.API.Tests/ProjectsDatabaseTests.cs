@@ -396,6 +396,52 @@ public sealed class ProjectsDatabaseTests(KioskitosWebApplicationFactory factory
         }
     }
 
+    [RequiresDatabaseFact]
+    public async Task GetById_ReturnsTaskCountPerStage()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "projects-counts@example.com", "Db User");
+        var client = new Client(user.Id, "Acme", null, null);
+        client.AddContact("Ana", "ana@acme.com", "099123456");
+
+        var project = new Project(user.Id, client.Id, "App", null, null, null, true, null);
+        var design = project.AddStage(new StageName(user.Id, "Design"));
+        var development = project.AddStage(new StageName(user.Id, "Development"));
+        // Another project's tasks must not be counted.
+        var otherProject = new Project(user.Id, client.Id, "Other", null, null, null, false, null);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(user);
+            db.Clients.Add(client);
+            db.Projects.AddRange(project, otherProject);
+            db.Tasks.AddRange(
+                new ProjectTask(design.Id, "Wireframes", null, null, null, false, null),
+                new ProjectTask(design.Id, "Mockups", null, null, null, false, null),
+                new ProjectTask(otherProject.Stages.Single().Id, "Elsewhere", null, null, null, false, null));
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var http = factory.CreateClient();
+            http.DefaultRequestHeaders.Authorization = Bearer(user);
+
+            var detail = await http.GetFromJsonAsync<JsonElement>($"/api/projects/{project.Id}");
+
+            var counts = detail.GetProperty("stages").EnumerateArray()
+                .ToDictionary(s => s.GetProperty("id").GetGuid(), s => s.GetProperty("taskCount").GetInt32());
+            Assert.Equal(2, counts[design.Id]);
+            Assert.Equal(0, counts[development.Id]);
+        }
+        finally
+        {
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
+        }
+    }
+
     private AuthenticationHeaderValue Bearer(User user)
     {
         var jwtOptions = factory.Services.GetRequiredService<IOptions<JwtOptions>>();
