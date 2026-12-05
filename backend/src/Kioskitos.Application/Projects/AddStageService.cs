@@ -52,7 +52,7 @@ public sealed class AddStageService(IProjectRepository projects, IStageNameRepos
             await projects.SaveChangesAsync(ct);
         }
 
-        return AddStageResult.Success(attempt.Stage.ToDto());
+        return AddStageResult.Success(attempt.Stage.ToDto(taskCount: 0));
     }
 
     /// <summary>Loads the project and adds the stage to the unit of work, without saving.</summary>

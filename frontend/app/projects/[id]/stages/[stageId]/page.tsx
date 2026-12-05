@@ -13,6 +13,7 @@ import { TasksSection } from "../../../../../components/TasksSection";
 import { ApiError } from "../../../../../services/apiError";
 import { getToken } from "../../../../../services/auth";
 import { getProject, stageDetails, type Project, type Stage } from "../../../../../services/projects";
+import type { ProjectTask } from "../../../../../services/tasks";
 
 type State =
   | { kind: "loading" }
@@ -69,6 +70,22 @@ function StageDetail() {
       current = false;
     };
   }, [id, stageId, router]);
+
+  function onTaskCreated(task: ProjectTask) {
+    setCreating(false);
+    setNotice(`Creamos la tarea «${task.name}».`);
+    setReloadKey((k) => k + 1);
+    // The dialog lets the user pick another stage, so the count of the task's own stage is bumped.
+    setState((current) => {
+      if (current.kind !== "loaded") return current;
+      const bump = (s: Stage) => (s.id === task.stageId ? { ...s, taskCount: s.taskCount + 1 } : s);
+      return {
+        kind: "loaded",
+        project: { ...current.project, stages: current.project.stages.map(bump) },
+        stage: bump(current.stage),
+      };
+    });
+  }
 
   if (state.kind !== "loaded") {
     return (
@@ -133,11 +150,7 @@ function StageDetail() {
           defaultStageId={stage.id}
           stages={project.stages}
           onClose={() => setCreating(false)}
-          onCreated={(task) => {
-            setCreating(false);
-            setNotice(`Creamos la tarea «${task.name}».`);
-            setReloadKey((k) => k + 1);
-          }}
+          onCreated={onTaskCreated}
         />
       )}
     </AppShell>

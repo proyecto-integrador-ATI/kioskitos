@@ -4,7 +4,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { AppShell } from "../../../components/AppShell";
 import { Button, ButtonLink } from "../../../components/Button";
-import { Alert, LoadError, Loading, Notice } from "../../../components/Feedback";
+import { Alert, EmptyState, LoadError, Loading, Notice } from "../../../components/Feedback";
 import { NewTaskModal } from "../../../components/NewTaskModal";
 import { PageHeader, SectionTitle, type Crumb } from "../../../components/PageHeader";
 import { ProjectTabs, tabPanelId, type ProjectTab } from "../../../components/ProjectTabs";
@@ -18,6 +18,7 @@ import { getToken } from "../../../services/auth";
 import { getClient } from "../../../services/clients";
 import { formatLongDate } from "../../../services/dates";
 import { takeNotice } from "../../../services/notice";
+import type { ProjectTask } from "../../../services/tasks";
 import {
   addStage,
   changeProjectStatus,
@@ -106,6 +107,31 @@ function ProjectDetail() {
     );
   }
 
+  function onTaskCreated(task: ProjectTask) {
+    setCreating(null);
+    setNotice(`Creamos la tarea «${task.name}».`);
+    setReloadKey((k) => k + 1);
+    // Only the count of the task's stage changes, so it is bumped here instead of reloading the project.
+    setState((current) =>
+      current.kind === "loaded"
+        ? {
+            kind: "loaded",
+            project: {
+              ...current.project,
+              stages: current.project.stages.map((s) =>
+                s.id === task.stageId ? { ...s, taskCount: s.taskCount + 1 } : s,
+              ),
+            },
+          }
+        : current,
+    );
+  }
+
+  function startAddingStage() {
+    setNotice(null);
+    setAddingStage(true);
+  }
+
   async function changeStatus(project: Project, status: ProjectStatus) {
     setSavingStatus(true);
     setStatusError(null);
@@ -170,6 +196,36 @@ function ProjectDetail() {
     .join(" · ");
   const projectOption = { id: project.id, name: project.name, clientName: clientName ?? undefined };
 
+  // A project organized in stages but without any has nowhere to put a task, so the first step is adding one.
+  const stagesAndTasks =
+    project.hasStages && project.stages.length === 0 ? (
+      <EmptyState
+        title="Todavía no hay etapas."
+        description="Agregá la primera etapa para organizar las tareas del proyecto."
+        action={
+          <Button variant="secondary" icon="plus" onClick={startAddingStage}>
+            Agregar etapa
+          </Button>
+        }
+      />
+    ) : (
+      <>
+        <TasksSection
+          projectId={project.id}
+          stages={project.stages}
+          selectedTaskId={openTaskId}
+          onOpenTask={setOpenTaskId}
+          onAddTask={(stageId) => setCreating({ stageId })}
+          reloadKey={reloadKey}
+        />
+        {project.hasStages && (
+          <Button variant="secondary" icon="plus" className="w-fit" onClick={startAddingStage}>
+            Agregar etapa
+          </Button>
+        )}
+      </>
+    );
+
   return (
     <AppShell
       active={fromAllProjects ? "Proyectos" : "Clientes"}
@@ -220,33 +276,7 @@ function ProjectDetail() {
         <ProjectTabs active={tab} onChange={setTab} />
 
         <div role="tabpanel" id={tabPanelId(tab)} aria-label={tab} className="flex flex-col gap-6">
-          {tab === "Etapas y tareas" ? (
-            <>
-              <TasksSection
-                projectId={project.id}
-                stages={project.stages}
-                selectedTaskId={openTaskId}
-                onOpenTask={setOpenTaskId}
-                onAddTask={(stageId) => setCreating({ stageId })}
-                reloadKey={reloadKey}
-              />
-              {project.hasStages && (
-                <Button
-                  variant="secondary"
-                  icon="plus"
-                  className="w-fit"
-                  onClick={() => {
-                    setNotice(null);
-                    setAddingStage(true);
-                  }}
-                >
-                  Agregar etapa
-                </Button>
-              )}
-            </>
-          ) : (
-            <ProjectInfo project={project} />
-          )}
+          {tab === "Etapas y tareas" ? stagesAndTasks : <ProjectInfo project={project} />}
         </div>
       </div>
 
@@ -265,11 +295,7 @@ function ProjectDetail() {
           defaultStageId={creating.stageId}
           stages={project.stages}
           onClose={() => setCreating(null)}
-          onCreated={(task) => {
-            setCreating(null);
-            setNotice(`Creamos la tarea «${task.name}».`);
-            setReloadKey((k) => k + 1);
-          }}
+          onCreated={onTaskCreated}
         />
       )}
     </AppShell>

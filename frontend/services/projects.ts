@@ -32,6 +32,7 @@ export type Stage = {
   estimatedHours: number | null;
   dueDate: string | null; // "YYYY-MM-DD"
   hasDeliverable: boolean;
+  taskCount: number; // tasks of the stage, whatever their status
 };
 
 /** Mirrors the backend limits (StageName.NameMaxLength, Stage.DescriptionMaxLength, Stage.EstimatedHoursMax). */
@@ -150,11 +151,19 @@ export const listStageNames = () =>
 
 const hoursFormat = new Intl.NumberFormat("es-UY", { maximumFractionDigits: 2 });
 
-/** Optional details of a stage (saved or still in a form), only the ones that are filled. */
+/**
+ * Optional details of a stage (saved or still in a form), only the ones that are filled.
+ * The task count only exists for saved stages, so drafts never show it.
+ */
 export function stageDetails(
-  stage: Pick<StageInput, "hasDeliverable"> & { estimatedHours?: number | null; dueDate?: string | null },
+  stage: Pick<StageInput, "hasDeliverable"> & {
+    estimatedHours?: number | null;
+    dueDate?: string | null;
+    taskCount?: number;
+  },
 ): string[] {
   return [
+    stage.taskCount != null && `${stage.taskCount} ${stage.taskCount === 1 ? "tarea" : "tareas"}`,
     stage.estimatedHours != null && `${hoursFormat.format(stage.estimatedHours)} h estimadas`,
     stage.dueDate && `Entrega ${formatShortDate(stage.dueDate)}`,
     stage.hasDeliverable && "Con entregable",
