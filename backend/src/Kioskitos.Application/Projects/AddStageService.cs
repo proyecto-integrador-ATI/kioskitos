@@ -72,17 +72,10 @@ public sealed class AddStageService(IProjectRepository projects, IStageNameRepos
             return (null, AddStageError.ProjectWithoutStages);
         }
 
-        var name = command.Stage.StageName.Trim();
-        var existing = await stageNames.FindByNamesAsync(userId, [name], ct);
-        var stageName = existing.FirstOrDefault(sn =>
-            string.Equals(sn.Name, name, StringComparison.OrdinalIgnoreCase));
+        var stageName = await StageTypeResolution.FindOrCreateAsync(stageNames, userId, command.Stage.StageName, ct);
 
-        if (stageName is null)
-        {
-            stageName = new StageName(userId, name);
-            await stageNames.AddAsync(stageName, ct);
-        }
-        else if (project.Stages.Any(s => s.StageNameId == stageName.Id))
+        // A stage name created just now cannot be in the project yet, so this only catches reused ones.
+        if (project.Stages.Any(s => s.StageNameId == stageName.Id))
         {
             return (null, AddStageError.StageAlreadyExists);
         }
