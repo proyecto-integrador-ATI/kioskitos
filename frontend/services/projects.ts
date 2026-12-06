@@ -1,5 +1,6 @@
 import { apiFetch } from "./api";
 import { getToken } from "./auth";
+import { formatShortDate } from "./dates";
 
 export type ProjectStatus =
   | "Planning"
@@ -31,6 +32,7 @@ export type Stage = {
   estimatedHours: number | null;
   dueDate: string | null; // "YYYY-MM-DD"
   hasDeliverable: boolean;
+  taskCount: number; // tasks of the stage, whatever their status
 };
 
 /** Mirrors the backend limits (StageName.NameMaxLength, Stage.DescriptionMaxLength, Stage.EstimatedHoursMax). */
@@ -109,6 +111,22 @@ export const updateProject = (id: string, input: UpdateProjectInput) =>
     body: JSON.stringify(input),
   });
 
+/**
+ * Changes only the status from the badge menu. The API has no dedicated endpoint, so the
+ * project's current general data is sent back unchanged with the new status.
+ */
+export const changeProjectStatus = (project: Project, status: ProjectStatus) =>
+  updateProject(project.id, {
+    clientId: project.clientId,
+    name: project.name,
+    description: project.description ?? undefined,
+    objectives: project.objectives ?? undefined,
+    scope: project.scope ?? undefined,
+    status,
+    dueDate: project.dueDate ?? undefined,
+    tags: project.tags.map((t) => t.name),
+  });
+
 export const getProject = (id: string) =>
   apiFetch<Project>(`/api/projects/${id}`, { headers: authHeaders() });
 
@@ -119,6 +137,27 @@ export const addStage = (projectId: string, input: StageInput) =>
     headers: authHeaders(),
     body: JSON.stringify(input),
   });
+
+/**
+ * Replaces the type and details of a stage; empty optional fields are cleared.
+ * 404 if the project or the stage is not the user's, 409 on conflicts.
+ */
+export const updateStage = (projectId: string, stageId: string, input: StageInput) =>
+  apiFetch<Stage>(`/api/projects/${projectId}/stages/${stageId}`, {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+
+/** A saved stage as the input its form edits, to fill the edit dialog. */
+export const toStageInput = (stage: Stage): StageInput => ({
+  stageName: stage.name,
+  description: stage.description ?? undefined,
+  status: stage.status,
+  estimatedHours: stage.estimatedHours ?? undefined,
+  dueDate: stage.dueDate ?? undefined,
+  hasDeliverable: stage.hasDeliverable,
+});
 
 export const listProjects = () =>
   apiFetch<ProjectListItem[]>("/api/projects", { headers: authHeaders() });
@@ -133,19 +172,21 @@ export const listStageNames = () =>
 
 const hoursFormat = new Intl.NumberFormat("es-UY", { maximumFractionDigits: 2 });
 
-/** Optional details of a stage (saved or still in a form), only the ones that are filled. */
+/**
+ * Optional details of a stage (saved or still in a form), only the ones that are filled.
+ * The task count only exists for saved stages, so drafts never show it.
+ */
 export function stageDetails(
-  stage: Pick<StageInput, "hasDeliverable"> & { estimatedHours?: number | null; dueDate?: string | null },
+  stage: Pick<StageInput, "hasDeliverable"> & {
+    estimatedHours?: number | null;
+    dueDate?: string | null;
+    taskCount?: number;
+  },
 ): string[] {
   return [
+    stage.taskCount != null && `${stage.taskCount} ${stage.taskCount === 1 ? "tarea" : "tareas"}`,
     stage.estimatedHours != null && `${hoursFormat.format(stage.estimatedHours)} h estimadas`,
-    stage.dueDate && `Entrega: ${formatDate(stage.dueDate)}`,
+    stage.dueDate && `Entrega ${formatShortDate(stage.dueDate)}`,
     stage.hasDeliverable && "Con entregable",
   ].filter((detail): detail is string => typeof detail === "string");
-}
-
-/** "2027-03-01" → "01/03/2027". Done by hand to avoid time zone shifts. */
-export function formatDate(date: string): string {
-  const [year, month, day] = date.split("-");
-  return `${day}/${month}/${year}`;
 }

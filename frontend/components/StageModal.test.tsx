@@ -50,10 +50,10 @@ describe("StageModal", () => {
     renderModal();
 
     await pickType("Desarrollo");
-    await userEvent.type(screen.getByLabelText("Descripción"), "  Front y back  ");
+    await userEvent.type(screen.getByLabelText(/^Descripción/), "  Front y back  ");
     await userEvent.selectOptions(screen.getByLabelText("Estado"), "InProgress");
-    await userEvent.type(screen.getByLabelText("Horas estimadas"), "12,5");
-    await userEvent.type(screen.getByLabelText("Fecha de entrega"), "2027-03-01");
+    await userEvent.type(screen.getByLabelText(/^Horas estimadas/), "12,5");
+    await userEvent.type(screen.getByLabelText(/^Entrega/), "2027-03-01");
     await userEvent.click(screen.getByLabelText("Tiene entregable para el cliente"));
     await submit();
 
@@ -114,7 +114,7 @@ describe("StageModal", () => {
     renderModal();
 
     await pickType("Desarrollo");
-    await userEvent.type(screen.getByLabelText("Horas estimadas"), hours);
+    await userEvent.type(screen.getByLabelText(/^Horas estimadas/), hours);
     await submit();
 
     expect(
@@ -138,13 +138,13 @@ describe("StageModal", () => {
 
     expect(screen.getByRole("dialog", { name: "Editar etapa" })).toBeInTheDocument();
     expect(typeCombobox()).toHaveValue("Desarrollo");
-    expect(screen.getByLabelText("Descripción")).toHaveValue("Front");
+    expect(screen.getByLabelText(/^Descripción/)).toHaveValue("Front");
     expect(screen.getByLabelText("Estado")).toHaveValue("Blocked");
-    expect(screen.getByLabelText("Horas estimadas")).toHaveValue("12,5");
-    expect(screen.getByLabelText("Fecha de entrega")).toHaveValue("2027-03-01");
+    expect(screen.getByLabelText(/^Horas estimadas/)).toHaveValue("12,5");
+    expect(screen.getByLabelText(/^Entrega/)).toHaveValue("2027-03-01");
     expect(screen.getByLabelText("Tiene entregable para el cliente")).toBeChecked();
 
-    await userEvent.clear(screen.getByLabelText("Descripción"));
+    await userEvent.clear(screen.getByLabelText(/^Descripción/));
     await submit("Guardar cambios");
 
     expect(onSave).toHaveBeenCalledWith({
@@ -174,14 +174,14 @@ describe("StageModal", () => {
     renderModal();
 
     await pickType("Desarrollo");
-    await userEvent.type(screen.getByLabelText("Descripción"), "Front");
+    await userEvent.type(screen.getByLabelText(/^Descripción/), "Front");
     await submit();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "El proyecto ya tiene una etapa de ese tipo. Elegí otro.",
     );
     expect(typeCombobox()).toHaveValue("Desarrollo");
-    expect(screen.getByLabelText("Descripción")).toHaveValue("Front");
+    expect(screen.getByLabelText(/^Descripción/)).toHaveValue("Front");
     expect(screen.getByRole("button", { name: "Agregar etapa" })).toBeEnabled();
   });
 
@@ -201,7 +201,7 @@ describe("StageModal", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    await userEvent.click(screen.getByLabelText("Descripción"));
+    await userEvent.click(screen.getByLabelText(/^Descripción/));
     await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(2);
   });

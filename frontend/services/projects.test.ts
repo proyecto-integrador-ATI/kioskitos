@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { addStage } from "./projects";
+import { addStage, stageDetails } from "./projects";
 
 const apiFetch = vi.fn();
 
@@ -43,5 +43,19 @@ describe("projects service", () => {
       body: JSON.stringify(input),
     });
     expect(result).toEqual(stage);
+  });
+
+  it("lists the task count of a saved stage first, in singular or plural", () => {
+    expect(stageDetails({ taskCount: 0, hasDeliverable: false })).toEqual(["0 tareas"]);
+    expect(stageDetails({ taskCount: 1, hasDeliverable: false })).toEqual(["1 tarea"]);
+    expect(stageDetails({ taskCount: 3, estimatedHours: 12.5, hasDeliverable: true })).toEqual([
+      "3 tareas",
+      "12,5 h estimadas",
+      "Con entregable",
+    ]);
+  });
+
+  it("leaves the task count out for stage drafts", () => {
+    expect(stageDetails({ estimatedHours: 8, hasDeliverable: false })).toEqual(["8 h estimadas"]);
   });
 });

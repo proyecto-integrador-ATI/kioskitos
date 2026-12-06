@@ -69,16 +69,17 @@ describe("ClientPage", () => {
     expect(screen.getByRole("link", { name: "ana@sur.uy" })).toHaveAttribute("href", "mailto:ana@sur.uy");
     expect(screen.getByRole("link", { name: "099 123 456" })).toHaveAttribute("href", "tel:099123456");
     expect(screen.getByRole("link", { name: "+598 2 123 4567" })).toHaveAttribute("href", "tel:+59821234567");
-    expect(screen.getByRole("link", { name: "← Volver a clientes" })).toHaveAttribute("href", "/clients");
+    const breadcrumb = within(screen.getByRole("navigation", { name: "Ruta" }));
+    expect(breadcrumb.getByRole("link", { name: "Clientes" })).toHaveAttribute("href", "/clients");
   });
 
-  it("shows a placeholder for missing optional fields", async () => {
+  it("shows a placeholder when there are no notes", async () => {
     mockApi({ ...CLIENT, industry: null, notes: null });
     render(<ClientPage />);
 
     await screen.findByRole("heading", { name: "Estudio Sur" });
-    const data = within(screen.getByRole("heading", { name: "Datos del cliente" }).parentElement!);
-    expect(data.getAllByText("—")).toHaveLength(2);
+    expect(screen.getByText("Sin notas.")).toBeInTheDocument();
+    expect(screen.queryByText("Diseño")).not.toBeInTheDocument();
   });
 
   it("links to the edit page", async () => {

@@ -76,7 +76,9 @@ public sealed class UpdateProjectService(
             await projects.SaveChangesAsync(ct);
         }
 
-        return UpdateProjectResult.Success(project.ToDto());
+        // Stages are not touched here, but the response is the full detail, counts included.
+        var taskCounts = await projects.CountTasksByStageAsync(project.Id, ct);
+        return UpdateProjectResult.Success(project.ToDto(taskCounts));
     }
 
     private async Task ApplyAsync(Project project, Guid userId, UpdateProjectCommand command, CancellationToken ct)

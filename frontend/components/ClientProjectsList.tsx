@@ -1,20 +1,17 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ApiError } from "../services/apiError";
-import {
-  formatDate,
-  listClientProjects,
-  STATUS_LABELS,
-  type ProjectSummary,
-} from "../services/projects";
+import { listClientProjects, type ProjectSummary } from "../services/projects";
+import { LoadError, Loading } from "./Feedback";
+import { ProjectRow } from "./ProjectRow";
 
 type State =
   | { kind: "loading" }
   | { kind: "loaded"; projects: ProjectSummary[] }
   | { kind: "error"; message: string };
 
+/** Projects of a client as Figma "ProjectRow"s, without the client column. */
 export function ClientProjectsList({ clientId }: { clientId: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
 
@@ -32,24 +29,23 @@ export function ClientProjectsList({ clientId }: { clientId: string }) {
       );
   }, [clientId]);
 
-  if (state.kind === "loading") return <p className="text-slate-600">Cargando proyectos…</p>;
-  if (state.kind === "error") return <p role="alert" className="text-red-700">{state.message}</p>;
+  if (state.kind === "loading") return <Loading>Cargando proyectos…</Loading>;
+  if (state.kind === "error") return <LoadError message={state.message} />;
   if (state.projects.length === 0) {
-    return <p className="text-slate-600">Este cliente todavía no tiene proyectos.</p>;
+    return <p className="text-small text-secondary">Este cliente todavía no tiene proyectos.</p>;
   }
 
   return (
-    <ul className="flex flex-col gap-2">
+    <ul>
       {state.projects.map((p) => (
-        <li key={p.id} className="rounded-md border border-slate-200 p-3">
-          <Link href={`/projects/${p.id}`} className="font-medium hover:underline">
-            {p.name}
-          </Link>
-          <p className="text-sm text-slate-600">
-            {STATUS_LABELS[p.status]}
-            {p.dueDate && ` · Entrega: ${formatDate(p.dueDate)}`}
-          </p>
-        </li>
+        <ProjectRow
+          key={p.id}
+          href={`/projects/${p.id}`}
+          name={p.name}
+          dueDate={p.dueDate}
+          status={p.status}
+          tags={p.tags}
+        />
       ))}
     </ul>
   );

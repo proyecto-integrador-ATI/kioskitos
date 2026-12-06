@@ -1,11 +1,16 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
+import { AppShell } from "../../components/AppShell";
+import { Button } from "../../components/Button";
+import { Alert, Loading, Notice } from "../../components/Feedback";
+import { Field as FormField, TextInput } from "../../components/Field";
+import { GoogleCalendarCard } from "../../components/GoogleCalendarCard";
+import { PageHeader, SectionTitle } from "../../components/PageHeader";
 import { ApiError } from "../../services/apiError";
 import { clearToken, getToken } from "../../services/auth";
 import { getMyProfile, updateMyProfile, type UserProfile } from "../../services/users";
@@ -133,81 +138,81 @@ export default function ProfilePage() {
     }
   }
 
-  if (!profile) return <p className="p-8 text-slate-600">Cargando…</p>;
+  function signOut() {
+    clearToken();
+    // A full reload drops every page kept hidden by cacheComponents with the previous user's data.
+    window.location.replace("/login");
+  }
+
+  if (!profile) {
+    return (
+      <AppShell active="Mi cuenta">
+        <PageHeader title="Mi cuenta" />
+        <Loading />
+      </AppShell>
+    );
+  }
 
   const dirty = hasChanges(values as FormInput, profile);
-  const inputClass = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm";
 
   const fieldProps = (field: Field) => ({
     id: field,
     "aria-invalid": !!errors[field],
     "aria-describedby": errors[field] ? `${field}-error` : undefined,
-    className: inputClass,
     // Hide the previous result as soon as the user edits the form again.
     ...register(field, { onChange: () => setResult(null) }),
   });
 
-  const fieldError = (field: Field) =>
-    errors[field] && (
-      <p id={`${field}-error`} className="mt-1 text-sm text-red-700">
-        {errors[field]?.message}
-      </p>
-    );
+  const fieldError = (field: Field) => ({ error: errors[field]?.message, errorId: `${field}-error` });
 
   return (
-    <main className="mx-auto w-full max-w-3xl p-8">
-      <Link href="/home" className="text-sm text-slate-600 hover:underline">
-        ← Volver al inicio
-      </Link>
-      <h1 className="mt-4 text-2xl font-bold">Mi perfil</h1>
+    <AppShell active="Mi cuenta">
+      <PageHeader
+        title="Mi cuenta"
+        actions={
+          <Button variant="ghost" onClick={signOut}>
+            Cerrar sesión
+          </Button>
+        }
+      />
 
-      <form
-        onSubmit={handleSubmit((data) => (dirty ? onSubmit(data) : undefined))}
-        noValidate
-        className="mt-6 flex max-w-md flex-col gap-4"
-      >
-        <div>
-          <label htmlFor="email" className="text-sm font-medium">Email</label>
-          <input id="email" value={profile.email} readOnly disabled className={`${inputClass} bg-slate-100`} />
-        </div>
-
-        <div>
-          <label htmlFor="name" className="text-sm font-medium">Nombre *</label>
-          <input {...fieldProps("name")} maxLength={200} />
-          {fieldError("name")}
-        </div>
-
-        <div>
-          <label htmlFor="industry" className="text-sm font-medium">Rubro</label>
-          <input {...fieldProps("industry")} maxLength={100} />
-          {fieldError("industry")}
-        </div>
-
-        <div>
-          <label htmlFor="hourlyRate" className="text-sm font-medium">Tarifa por hora</label>
-          <input {...fieldProps("hourlyRate")} type="number" min={0} step="0.01" />
-          {fieldError("hourlyRate")}
-        </div>
-
-        <button
-          type="submit"
-          disabled={isSubmitting || !dirty}
-          className="w-fit rounded-md bg-slate-900 px-4 py-2 text-sm text-white hover:bg-slate-700 disabled:opacity-50"
+      <section aria-labelledby="profile-title" className="flex flex-col gap-4">
+        <SectionTitle id="profile-title">Perfil</SectionTitle>
+        <form
+          onSubmit={handleSubmit((data) => (dirty ? onSubmit(data) : undefined))}
+          noValidate
+          className="flex max-w-[720px] flex-col gap-4"
         >
-          {isSubmitting ? "Guardando…" : "Guardar cambios"}
-        </button>
+          <FormField label="Email" htmlFor="email">
+            <TextInput id="email" value={profile.email} readOnly disabled />
+          </FormField>
 
-        {result?.kind === "success" && (
-          <p role="status" className="rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-800">
-            Los cambios se guardaron correctamente.
-          </p>
-        )}
-        {result?.kind === "error" && (
-          <p role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800">
-            {result.message}
-          </p>
-        )}
-      </form>
-    </main>
+          <FormField label="Nombre" htmlFor="name" {...fieldError("name")}>
+            <TextInput {...fieldProps("name")} maxLength={200} />
+          </FormField>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="Rubro (opcional)" htmlFor="industry" {...fieldError("industry")}>
+              <TextInput {...fieldProps("industry")} maxLength={100} placeholder="Ej.: Diseño gráfico" />
+            </FormField>
+            <FormField label="Tarifa por hora (opcional)" htmlFor="hourlyRate" {...fieldError("hourlyRate")}>
+              <TextInput {...fieldProps("hourlyRate")} type="number" min={0} step="0.01" placeholder="Ej.: 1200" />
+            </FormField>
+          </div>
+
+          <Button type="submit" disabled={isSubmitting || !dirty} className="w-fit">
+            {isSubmitting ? "Guardando…" : "Guardar cambios"}
+          </Button>
+
+          {result?.kind === "success" && <Notice>Los cambios se guardaron correctamente.</Notice>}
+          {result?.kind === "error" && <Alert>{result.message}</Alert>}
+        </form>
+      </section>
+
+      <section aria-labelledby="integrations-title" className="flex flex-col gap-4">
+        <SectionTitle id="integrations-title">Integraciones</SectionTitle>
+        <GoogleCalendarCard />
+      </section>
+    </AppShell>
   );
 }
