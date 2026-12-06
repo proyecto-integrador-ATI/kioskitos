@@ -138,6 +138,27 @@ export const addStage = (projectId: string, input: StageInput) =>
     body: JSON.stringify(input),
   });
 
+/**
+ * Replaces the type and details of a stage; empty optional fields are cleared.
+ * 404 if the project or the stage is not the user's, 409 on conflicts.
+ */
+export const updateStage = (projectId: string, stageId: string, input: StageInput) =>
+  apiFetch<Stage>(`/api/projects/${projectId}/stages/${stageId}`, {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+
+/** A saved stage as the input its form edits, to fill the edit dialog. */
+export const toStageInput = (stage: Stage): StageInput => ({
+  stageName: stage.name,
+  description: stage.description ?? undefined,
+  status: stage.status,
+  estimatedHours: stage.estimatedHours ?? undefined,
+  dueDate: stage.dueDate ?? undefined,
+  hasDeliverable: stage.hasDeliverable,
+});
+
 export const listProjects = () =>
   apiFetch<ProjectListItem[]>("/api/projects", { headers: authHeaders() });
 
