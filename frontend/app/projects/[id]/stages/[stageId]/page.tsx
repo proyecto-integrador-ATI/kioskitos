@@ -4,6 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { AppShell } from "../../../../../components/AppShell";
 import { Button } from "../../../../../components/Button";
+import { DeleteStageButton } from "../../../../../components/DeleteStageButton";
 import { LoadError, Loading, Notice } from "../../../../../components/Feedback";
 import { NewTaskModal } from "../../../../../components/NewTaskModal";
 import { PageHeader } from "../../../../../components/PageHeader";
@@ -180,6 +181,7 @@ function StageDetail() {
         subtitle={details.length > 0 ? details.join(" · ") : undefined}
         actions={
           <>
+            <DeleteStageButton projectId={project.id} stage={stage} />
             <Button variant="secondary" onClick={() => setEditing(true)}>
               Editar etapa
             </Button>

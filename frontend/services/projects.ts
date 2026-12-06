@@ -149,6 +149,16 @@ export const updateStage = (projectId: string, stageId: string, input: StageInpu
     body: JSON.stringify(input),
   });
 
+/**
+ * Deletes a stage together with its tasks. 404 if the project or the stage is not the
+ * user's, 409 for the generic stage of a project without stages.
+ */
+export const deleteStage = (projectId: string, stageId: string) =>
+  apiFetch<void>(`/api/projects/${projectId}/stages/${stageId}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
+
 /** A saved stage as the input its form edits, to fill the edit dialog. */
 export const toStageInput = (stage: Stage): StageInput => ({
   stageName: stage.name,

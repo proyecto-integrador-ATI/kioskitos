@@ -112,6 +112,7 @@ describe("StagePage", () => {
   function mockApi(put: () => Promise<unknown> = () => Promise.reject(new Error("unexpected PUT"))) {
     apiFetch.mockImplementation((url: string, init?: RequestInit) => {
       if (init?.method === "PUT") return put();
+      if (init?.method === "DELETE") return Promise.resolve(undefined);
       if (url === "/api/projects/p1") return Promise.resolve(PROJECT);
       if (url === "/api/stage-names") return Promise.resolve([{ id: "n1", name: "Diseño" }, { id: "n2", name: "Desarrollo" }]);
       return Promise.resolve([TASK]);
@@ -192,6 +193,23 @@ describe("StagePage", () => {
     );
     expect(dialog.getByLabelText("Descripción (opcional)")).toHaveValue("Nueva descripción");
     expect(screen.getByRole("heading", { level: 1, name: "Desarrollo" })).toBeInTheDocument();
+  });
+
+  it("deletes the stage after confirming with its task count and goes back to the project", async () => {
+    mockApi();
+
+    render(<StagePage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Eliminar etapa" }));
+    const dialog = within(screen.getByRole("dialog", { name: "¿Eliminar la etapa «Desarrollo»?" }));
+    expect(dialog.getByText("Se eliminará también su tarea. Esta acción no se puede deshacer.")).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole("button", { name: "Sí, eliminar" }));
+
+    expect(apiFetch).toHaveBeenCalledWith(
+      "/api/projects/p1/stages/s2",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    expect(replace).toHaveBeenCalledWith("/projects/p1");
   });
 
   it("closes the dialog without saving when the user cancels", async () => {
