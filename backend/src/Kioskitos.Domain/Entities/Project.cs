@@ -139,6 +139,34 @@ public sealed class Project
     }
 
     /// <summary>
+    /// Removes one of the named stages; its tasks go with it through the database cascade.
+    /// The generic stage of a project without stages cannot be removed. The remaining stages
+    /// are renumbered so positions stay contiguous, because <see cref="AddStage"/> places a
+    /// new stage at the current stage count.
+    /// </summary>
+    public Stage RemoveStage(Guid stageId)
+    {
+        var stage = _stages.FirstOrDefault(s => s.Id == stageId)
+            ?? throw new ArgumentException("The project has no stage with that id.", nameof(stageId));
+
+        if (stage.IsGeneric)
+        {
+            throw new InvalidOperationException("The generic stage cannot be removed.");
+        }
+
+        _stages.Remove(stage);
+
+        // Ordered by the current position because EF does not guarantee the load order of the list.
+        var position = 0;
+        foreach (var remaining in _stages.OrderBy(s => s.Position).ToList())
+        {
+            remaining.MoveTo(position++);
+        }
+
+        return stage;
+    }
+
+    /// <summary>
     /// Replaces the general data of the project. Stages are not touched, so the
     /// execution records hanging from them stay as they are.
     /// </summary>

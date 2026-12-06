@@ -65,6 +65,17 @@ public sealed class Stage
         UpdatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// Changes the order of the stage inside its project. Only <see cref="Project.RemoveStage"/>
+    /// calls it, to close the gap left by a removed stage, so it does not count as a user edit
+    /// and <see cref="UpdatedAt"/> is not touched.
+    /// </summary>
+    internal void MoveTo(int position)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(position);
+        Position = position;
+    }
+
     /// <summary>Validates everything before assigning, so invalid data leaves the stage untouched.</summary>
     private void Apply(StageName? stageName, StageDetails details)
     {
