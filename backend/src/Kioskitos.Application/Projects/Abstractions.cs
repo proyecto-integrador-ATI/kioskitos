@@ -21,6 +21,12 @@ public interface IProjectRepository
     /// <summary>Returns every project of the user across all clients, with their tags and client name.</summary>
     Task<IReadOnlyList<ProjectWithClientName>> ListByUserAsync(Guid userId, CancellationToken ct);
 
+    /// <summary>
+    /// Number of tasks of each stage of the project, by stage id. Stages without tasks are left out.
+    /// The caller must have checked that the project belongs to the user.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountTasksByStageAsync(Guid projectId, CancellationToken ct);
+
     /// <summary>Saves every pending change of the unit of work (projects, stages and new tags).</summary>
     Task SaveChangesAsync(CancellationToken ct);
 

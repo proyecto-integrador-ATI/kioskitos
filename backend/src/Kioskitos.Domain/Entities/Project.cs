@@ -107,6 +107,66 @@ public sealed class Project
     }
 
     /// <summary>
+    /// Replaces the type and details of one of the named stages. The generic stage of a project
+    /// without stages cannot be edited. The new type must be of the same user and cannot be used
+    /// by another stage of the project; keeping the current type is allowed.
+    /// </summary>
+    public Stage UpdateStage(Guid stageId, StageName stageName, StageDetails details)
+    {
+        ArgumentNullException.ThrowIfNull(stageName);
+        ArgumentNullException.ThrowIfNull(details);
+
+        var stage = _stages.FirstOrDefault(s => s.Id == stageId)
+            ?? throw new ArgumentException("The project has no stage with that id.", nameof(stageId));
+
+        if (stage.IsGeneric)
+        {
+            throw new InvalidOperationException("The generic stage cannot be edited.");
+        }
+
+        if (stageName.UserId != UserId)
+        {
+            throw new InvalidOperationException("The stage name belongs to another user.");
+        }
+
+        if (_stages.Any(s => s.Id != stageId && s.StageNameId == stageName.Id))
+        {
+            throw new InvalidOperationException("The project already has a stage with that name.");
+        }
+
+        stage.Update(stageName, details);
+        return stage;
+    }
+
+    /// <summary>
+    /// Removes one of the named stages; its tasks go with it through the database cascade.
+    /// The generic stage of a project without stages cannot be removed. The remaining stages
+    /// are renumbered so positions stay contiguous, because <see cref="AddStage"/> places a
+    /// new stage at the current stage count.
+    /// </summary>
+    public Stage RemoveStage(Guid stageId)
+    {
+        var stage = _stages.FirstOrDefault(s => s.Id == stageId)
+            ?? throw new ArgumentException("The project has no stage with that id.", nameof(stageId));
+
+        if (stage.IsGeneric)
+        {
+            throw new InvalidOperationException("The generic stage cannot be removed.");
+        }
+
+        _stages.Remove(stage);
+
+        // Ordered by the current position because EF does not guarantee the load order of the list.
+        var position = 0;
+        foreach (var remaining in _stages.OrderBy(s => s.Position).ToList())
+        {
+            remaining.MoveTo(position++);
+        }
+
+        return stage;
+    }
+
+    /// <summary>
     /// Replaces the general data of the project. Stages are not touched, so the
     /// execution records hanging from them stay as they are.
     /// </summary>

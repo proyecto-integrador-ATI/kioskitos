@@ -47,21 +47,21 @@ describe("EditClientPage", () => {
     apiFetch.mockResolvedValueOnce(CLIENT);
     render(<EditClientPage />);
 
-    expect(await screen.findByLabelText("Nombre *", { selector: "#name" })).toHaveValue("Estudio Sur");
-    expect(screen.getByLabelText("Rubro")).toHaveValue("Diseño");
-    expect(screen.getByLabelText("Notas")).toHaveValue("");
-    expect(screen.getByLabelText("Email *")).toHaveValue("ana@sur.uy");
-    expect(screen.getByRole("link", { name: "← Volver al cliente" })).toHaveAttribute("href", "/clients/c1");
+    expect(await screen.findByLabelText("Nombre", { selector: "#name" })).toHaveValue("Estudio Sur");
+    expect(screen.getByLabelText(/^Rubro/)).toHaveValue("Diseño");
+    expect(screen.getByLabelText(/^Notas/)).toHaveValue("");
+    expect(screen.getByLabelText("Email")).toHaveValue("ana@sur.uy");
+    expect(screen.getByRole("link", { name: "Cancelar" })).toHaveAttribute("href", "/clients/c1");
   });
 
   it("sends the changes with PUT and confirms they were saved", async () => {
     apiFetch.mockResolvedValueOnce(CLIENT).mockResolvedValueOnce({ ...CLIENT, name: "Estudio Norte" });
     render(<EditClientPage />);
 
-    const name = await screen.findByLabelText("Nombre *", { selector: "#name" });
+    const name = await screen.findByLabelText("Nombre", { selector: "#name" });
     await userEvent.clear(name);
     await userEvent.type(name, "Estudio Norte");
-    await userEvent.clear(screen.getByLabelText("Rubro"));
+    await userEvent.clear(screen.getByLabelText(/^Rubro/));
     await save();
 
     expect(apiFetch).toHaveBeenLastCalledWith(
@@ -84,7 +84,7 @@ describe("EditClientPage", () => {
     apiFetch.mockResolvedValueOnce(CLIENT);
     render(<EditClientPage />);
 
-    await userEvent.clear(await screen.findByLabelText("Email *"));
+    await userEvent.clear(await screen.findByLabelText("Email"));
     await save();
 
     expect(await screen.findByText("El email es obligatorio.")).toBeInTheDocument();
@@ -95,7 +95,7 @@ describe("EditClientPage", () => {
     apiFetch.mockResolvedValueOnce(CLIENT).mockRejectedValueOnce(new ApiError(500, null));
     render(<EditClientPage />);
 
-    const name = await screen.findByLabelText("Nombre *", { selector: "#name" });
+    const name = await screen.findByLabelText("Nombre", { selector: "#name" });
     await userEvent.type(name, " SRL");
     await save();
 

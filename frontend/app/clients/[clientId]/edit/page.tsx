@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { AppHeader } from "../../../../components/AppHeader";
+import { AppShell } from "../../../../components/AppShell";
 import { ClientForm, toFormValues, type ClientFormData } from "../../../../components/ClientForm";
+import { Alert, LoadError, Loading } from "../../../../components/Feedback";
+import { PageHeader } from "../../../../components/PageHeader";
 import { ApiError } from "../../../../services/apiError";
 import { getToken } from "../../../../services/auth";
 import { getClient, updateClient, type Client } from "../../../../services/clients";
@@ -63,7 +65,7 @@ function EditClient() {
     return (
       <>
         Guardamos los cambios de {client.name}.{" "}
-        <Link href={`/clients/${clientId}`} className="font-bold underline">
+        <Link href={`/clients/${clientId}`} className="font-medium underline">
           Ver cliente
         </Link>
       </>
@@ -71,66 +73,46 @@ function EditClient() {
   }
 
   const view = state.kind !== "loading" && state.clientId === clientId ? state : { kind: "loading" as const };
+  const clientName = view.kind === "loaded" ? view.client.name : "Cliente";
 
   return (
     <>
-      <Link href={`/clients/${clientId}`} className="text-small text-green hover:underline">
-        ← Volver al cliente
-      </Link>
-      <h1 className="mt-4 text-header2 text-green">Editar cliente</h1>
+      <PageHeader
+        title="Editar cliente"
+        breadcrumb={[
+          { label: "Clientes", href: "/clients" },
+          { label: clientName, href: `/clients/${clientId}` },
+          { label: "Editar" },
+        ]}
+      />
 
-      <div className="mt-4">
-        {view.kind === "loading" && (
-          <p role="status" className="text-normal text-green">
-            Cargando cliente…
-          </p>
-        )}
+      {view.kind === "loading" && <Loading>Cargando cliente…</Loading>}
+      {view.kind === "notFound" && <Alert>No encontramos este cliente.</Alert>}
+      {view.kind === "error" && <LoadError message="No pudimos cargar el cliente." onRetry={retry} />}
 
-        {view.kind === "notFound" && (
-          <p role="alert" className="text-normal text-red">
-            No encontramos este cliente.
-          </p>
-        )}
-
-        {view.kind === "error" && (
-          <div role="alert" className="flex flex-col items-start gap-3">
-            <p className="text-normal text-red">No pudimos cargar el cliente.</p>
-            <button
-              type="button"
-              onClick={retry}
-              className="rounded-full border border-green px-4 py-2 text-small font-medium text-green hover:bg-white"
-            >
-              Reintentar
-            </button>
-          </div>
-        )}
-
-        {view.kind === "loaded" && (
-          <ClientForm
-            key={view.version}
-            defaultValues={toFormValues(view.client)}
-            submitLabel="Guardar cambios"
-            submittingLabel="Guardando…"
-            failureMessage="No pudimos guardar los cambios. Probá de nuevo."
-            onSubmit={save}
-            resetOnSuccess={false}
-          />
-        )}
-      </div>
+      {view.kind === "loaded" && (
+        <ClientForm
+          key={view.version}
+          defaultValues={toFormValues(view.client)}
+          submitLabel="Guardar cambios"
+          submittingLabel="Guardando…"
+          failureMessage="No pudimos guardar los cambios. Probá de nuevo."
+          onSubmit={save}
+          resetOnSuccess={false}
+          cancelHref={`/clients/${clientId}`}
+        />
+      )}
     </>
   );
 }
 
 export default function EditClientPage() {
   return (
-    <div className="flex min-h-screen flex-1 flex-col bg-ash">
-      <AppHeader />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-12">
-        {/* useParams needs a Suspense boundary because cacheComponents is enabled. */}
-        <Suspense fallback={<p className="text-normal text-green">Cargando…</p>}>
-          <EditClient />
-        </Suspense>
-      </main>
-    </div>
+    <AppShell active="Clientes">
+      {/* useParams needs a Suspense boundary because cacheComponents is enabled. */}
+      <Suspense fallback={<Loading />}>
+        <EditClient />
+      </Suspense>
+    </AppShell>
   );
 }

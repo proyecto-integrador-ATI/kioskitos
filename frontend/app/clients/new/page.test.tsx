@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,13 +14,13 @@ vi.mock("../../../services/api", () => ({
   apiFetch: (...args: unknown[]) => apiFetch(...args),
 }));
 
-const submit = () => userEvent.click(screen.getByRole("button", { name: "Registrar cliente" }));
+const submit = () => userEvent.click(screen.getByRole("button", { name: "Crear cliente" }));
 
 async function fillValidClient() {
-  await userEvent.type(screen.getByLabelText("Nombre *", { selector: "#name" }), "  Estudio Sur  ");
-  await userEvent.type(screen.getByLabelText("Nombre *", { selector: "#contact-0-name" }), "Ana");
-  await userEvent.type(screen.getByLabelText("Email *"), "ana@sur.uy");
-  await userEvent.type(screen.getByLabelText("Teléfono *"), "099123456");
+  await userEvent.type(screen.getByLabelText("Nombre", { selector: "#name" }), "  Estudio Sur  ");
+  await userEvent.type(screen.getByLabelText("Nombre", { selector: "#contact-0-name" }), "Ana");
+  await userEvent.type(screen.getByLabelText("Email"), "ana@sur.uy");
+  await userEvent.type(screen.getByLabelText("Teléfono"), "099123456");
 }
 
 describe("NewClientPage", () => {
@@ -61,7 +61,8 @@ describe("NewClientPage", () => {
   it("links back to the clients list", () => {
     render(<NewClientPage />);
 
-    expect(screen.getByRole("link", { name: "← Volver a clientes" })).toHaveAttribute("href", "/clients");
+    expect(within(screen.getByRole("navigation", { name: "Ruta" })).getByRole("link", { name: "Clientes" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cancelar" })).toHaveAttribute("href", "/clients");
   });
 
   it("does not call the API when required fields are missing", async () => {
@@ -79,8 +80,8 @@ describe("NewClientPage", () => {
     render(<NewClientPage />);
 
     await fillValidClient();
-    await userEvent.clear(screen.getByLabelText("Email *"));
-    await userEvent.type(screen.getByLabelText("Email *"), "no-es-un-email");
+    await userEvent.clear(screen.getByLabelText("Email"));
+    await userEvent.type(screen.getByLabelText("Email"), "no-es-un-email");
     await submit();
 
     expect(await screen.findByText("Ingresá un email válido.")).toBeInTheDocument();
@@ -93,8 +94,8 @@ describe("NewClientPage", () => {
       render(<NewClientPage />);
 
       await fillValidClient();
-      await userEvent.clear(screen.getByLabelText("Teléfono *"));
-      await userEvent.type(screen.getByLabelText("Teléfono *"), phone);
+      await userEvent.clear(screen.getByLabelText("Teléfono"));
+      await userEvent.type(screen.getByLabelText("Teléfono"), phone);
       await submit();
 
       expect(await screen.findByText(/Ingresá un teléfono válido/)).toBeInTheDocument();
@@ -109,8 +110,8 @@ describe("NewClientPage", () => {
       render(<NewClientPage />);
 
       await fillValidClient();
-      await userEvent.clear(screen.getByLabelText("Teléfono *"));
-      await userEvent.type(screen.getByLabelText("Teléfono *"), phone);
+      await userEvent.clear(screen.getByLabelText("Teléfono"));
+      await userEvent.type(screen.getByLabelText("Teléfono"), phone);
       await submit();
 
       expect(await screen.findByRole("status")).toBeInTheDocument();
@@ -119,15 +120,16 @@ describe("NewClientPage", () => {
 
   it("adds and removes contacts, always keeping at least one", async () => {
     render(<NewClientPage />);
-    expect(screen.queryByRole("button", { name: "Quitar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Quitar/ })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "+ Agregar contacto" }));
-    expect(screen.getByText("Contacto 2")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Quitar" })).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: "Agregar otro contacto" }));
+    expect(screen.getByRole("group", { name: "Persona de contacto 2" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Quitar/ })).toHaveLength(2);
 
-    await userEvent.click(screen.getAllByRole("button", { name: "Quitar" })[1]);
-    expect(screen.queryByText("Contacto 2")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Quitar" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Quitar Persona de contacto 2" }));
+    expect(screen.queryByRole("group", { name: "Persona de contacto 2" })).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Persona de contacto" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Quitar/ })).not.toBeInTheDocument();
   });
 
   it("keeps the data and shows an error when the backend rejects it", async () => {
@@ -138,7 +140,7 @@ describe("NewClientPage", () => {
     await submit();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Revisá los datos ingresados.");
-    expect(screen.getByLabelText("Email *")).toHaveValue("ana@sur.uy");
+    expect(screen.getByLabelText("Email")).toHaveValue("ana@sur.uy");
   });
 
   it("tells the user when the session expired", async () => {

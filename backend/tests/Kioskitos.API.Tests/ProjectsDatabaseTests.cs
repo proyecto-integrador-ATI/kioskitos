@@ -396,6 +396,258 @@ public sealed class ProjectsDatabaseTests(KioskitosWebApplicationFactory factory
         }
     }
 
+    [RequiresDatabaseFact]
+    public async Task GetById_ReturnsTaskCountPerStage()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "projects-counts@example.com", "Db User");
+        var client = new Client(user.Id, "Acme", null, null);
+        client.AddContact("Ana", "ana@acme.com", "099123456");
+
+        var project = new Project(user.Id, client.Id, "App", null, null, null, true, null);
+        var design = project.AddStage(new StageName(user.Id, "Design"));
+        var development = project.AddStage(new StageName(user.Id, "Development"));
+        // Another project's tasks must not be counted.
+        var otherProject = new Project(user.Id, client.Id, "Other", null, null, null, false, null);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(user);
+            db.Clients.Add(client);
+            db.Projects.AddRange(project, otherProject);
+            db.Tasks.AddRange(
+                new ProjectTask(design.Id, "Wireframes", null, null, null, false, null),
+                new ProjectTask(design.Id, "Mockups", null, null, null, false, null),
+                new ProjectTask(otherProject.Stages.Single().Id, "Elsewhere", null, null, null, false, null));
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var http = factory.CreateClient();
+            http.DefaultRequestHeaders.Authorization = Bearer(user);
+
+            var detail = await http.GetFromJsonAsync<JsonElement>($"/api/projects/{project.Id}");
+
+            var counts = detail.GetProperty("stages").EnumerateArray()
+                .ToDictionary(s => s.GetProperty("id").GetGuid(), s => s.GetProperty("taskCount").GetInt32());
+            Assert.Equal(2, counts[design.Id]);
+            Assert.Equal(0, counts[development.Id]);
+        }
+        finally
+        {
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    [RequiresDatabaseFact]
+    public async Task UpdateStage_PersistsTypeAndDetailsAndKeepsTasks()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "stages-update@example.com", "Db User");
+        var otherUser = new User($"sub-{Guid.NewGuid()}", "stages-update-other@example.com", "Other");
+        var client = new Client(user.Id, "Acme", null, null);
+        client.AddContact("Ana", "ana@acme.com", "099123456");
+        var foreignClient = new Client(otherUser.Id, "Foreign", null, null);
+        foreignClient.AddContact("Bob", "bob@foreign.com", "099654321");
+
+        var project = new Project(user.Id, client.Id, "App", null, null, null, true, null);
+        project.AddStage(new StageName(user.Id, "Design"));
+        var development = project.AddStage(
+            new StageName(user.Id, "Development"), new StageDetails("Old", ProjectStatus.Planning, 3m));
+        var task = new ProjectTask(development.Id, "API", null, 2m, null, false, null);
+        var withoutStages = new Project(user.Id, client.Id, "Logo", null, null, null, false, null);
+        var foreignProject = new Project(otherUser.Id, foreignClient.Id, "Foreign", null, null, null, true, null);
+        var foreignStage = foreignProject.AddStage(new StageName(otherUser.Id, "Design"));
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.AddRange(user, otherUser);
+            db.Clients.AddRange(client, foreignClient);
+            db.Projects.AddRange(project, withoutStages, foreignProject);
+            db.Tasks.Add(task);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var http = factory.CreateClient();
+            http.DefaultRequestHeaders.Authorization = Bearer(user);
+            var route = $"/api/projects/{project.Id}/stages/{development.Id}";
+
+            var response = await http.PutAsJsonAsync(route, new
+            {
+                stageName = "Testing",
+                description = "QA round",
+                status = "InReview",
+                estimatedHours = 8.25,
+                dueDate = "2027-04-15",
+                hasDeliverable = true
+            });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(1, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("taskCount").GetInt32());
+
+            // The detail reads the edited stage back from the database, in the same position.
+            var detail = await http.GetFromJsonAsync<JsonElement>($"/api/projects/{project.Id}");
+            var stages = detail.GetProperty("stages").EnumerateArray().ToList();
+            Assert.Equal(["Design", "Testing"], stages.Select(s => s.GetProperty("name").GetString()));
+            var testing = stages[1];
+            Assert.Equal(development.Id, testing.GetProperty("id").GetGuid());
+            Assert.Equal("QA round", testing.GetProperty("description").GetString());
+            Assert.Equal("InReview", testing.GetProperty("status").GetString());
+            Assert.Equal(8.25m, testing.GetProperty("estimatedHours").GetDecimal());
+            Assert.Equal("2027-04-15", testing.GetProperty("dueDate").GetString());
+            Assert.True(testing.GetProperty("hasDeliverable").GetBoolean());
+            Assert.Equal(1, testing.GetProperty("taskCount").GetInt32());
+
+            // "Testing" was created on the fly; the old type stays available for other stages.
+            var stageNames = await http.GetFromJsonAsync<JsonElement>("/api/stage-names");
+            Assert.Equal(
+                ["Design", "Development", "Testing"],
+                stageNames.EnumerateArray().Select(n => n.GetProperty("name").GetString()).Order());
+
+            // The type of the other stage, in another case, is rejected.
+            Assert.Equal(
+                HttpStatusCode.Conflict,
+                (await http.PutAsJsonAsync(route, new { stageName = "DESIGN" })).StatusCode);
+
+            // The hidden generic stage cannot be edited, and another user's stage is not found.
+            var generic = withoutStages.Stages.Single();
+            Assert.Equal(
+                HttpStatusCode.Conflict,
+                (await http.PutAsJsonAsync(
+                    $"/api/projects/{withoutStages.Id}/stages/{generic.Id}", new { stageName = "Design" })).StatusCode);
+            Assert.Equal(
+                HttpStatusCode.NotFound,
+                (await http.PutAsJsonAsync(
+                    $"/api/projects/{foreignProject.Id}/stages/{foreignStage.Id}", new { stageName = "Hacked" })).StatusCode);
+
+            using var verifyScope = factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            var stored = await verifyDb.Stages.AsNoTracking().SingleAsync(s => s.Id == development.Id);
+            Assert.NotNull(stored.UpdatedAt);
+            Assert.Equal(1, stored.Position);
+
+            // Editing the stage leaves its tasks as they were.
+            var storedTask = await verifyDb.Tasks.AsNoTracking().SingleAsync(t => t.Id == task.Id);
+            Assert.Equal(development.Id, storedTask.StageId);
+            Assert.Equal("API", storedTask.Name);
+            Assert.Equal(2m, storedTask.EstimatedHours);
+            Assert.Equal(task.UpdatedAt, storedTask.UpdatedAt, TimeSpan.FromMilliseconds(1));
+
+            var storedGeneric = await verifyDb.Stages.AsNoTracking().SingleAsync(s => s.Id == generic.Id);
+            Assert.True(storedGeneric.IsGeneric);
+            Assert.Null(storedGeneric.StageNameId);
+            Assert.Null(storedGeneric.UpdatedAt);
+            var storedForeign = await verifyDb.Stages.AsNoTracking().SingleAsync(s => s.Id == foreignStage.Id);
+            Assert.Null(storedForeign.UpdatedAt);
+        }
+        finally
+        {
+            // Deleting the users cascades to clients, projects, stages, tasks and stage names.
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id || u.Id == otherUser.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    [RequiresDatabaseFact]
+    public async Task DeleteStage_DeletesStageWithItsTasksAndRenumbersTheRest()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "stages-delete@example.com", "Db User");
+        var otherUser = new User($"sub-{Guid.NewGuid()}", "stages-delete-other@example.com", "Other");
+        var client = new Client(user.Id, "Acme", null, null);
+        client.AddContact("Ana", "ana@acme.com", "099123456");
+        var foreignClient = new Client(otherUser.Id, "Foreign", null, null);
+        foreignClient.AddContact("Bob", "bob@foreign.com", "099654321");
+
+        var project = new Project(user.Id, client.Id, "App", null, null, null, true, null);
+        var design = project.AddStage(new StageName(user.Id, "Design"));
+        var development = project.AddStage(new StageName(user.Id, "Development"));
+        var testing = project.AddStage(new StageName(user.Id, "Testing"));
+        var urgent = new Tag(user.Id, "Urgent");
+        var deletedTask = new ProjectTask(development.Id, "API", null, null, null, false, null);
+        deletedTask.AddTag(urgent);
+        var secondDeletedTask = new ProjectTask(development.Id, "DB", null, null, null, false, null);
+        var keptTask = new ProjectTask(testing.Id, "QA", null, null, null, false, null);
+        keptTask.AddTag(urgent);
+        var withoutStages = new Project(user.Id, client.Id, "Logo", null, null, null, false, null);
+        var foreignProject = new Project(otherUser.Id, foreignClient.Id, "Foreign", null, null, null, true, null);
+        var foreignStage = foreignProject.AddStage(new StageName(otherUser.Id, "Design"));
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.AddRange(user, otherUser);
+            db.Clients.AddRange(client, foreignClient);
+            db.Projects.AddRange(project, withoutStages, foreignProject);
+            db.Tasks.AddRange(deletedTask, secondDeletedTask, keptTask);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var http = factory.CreateClient();
+            http.DefaultRequestHeaders.Authorization = Bearer(user);
+
+            var response = await http.DeleteAsync($"/api/projects/{project.Id}/stages/{development.Id}");
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+            // The detail no longer lists the stage, and the rest keep their order.
+            var detail = await http.GetFromJsonAsync<JsonElement>($"/api/projects/{project.Id}");
+            var stages = detail.GetProperty("stages").EnumerateArray().ToList();
+            Assert.Equal(["Design", "Testing"], stages.Select(s => s.GetProperty("name").GetString()));
+            Assert.Equal([0, 1], stages.Select(s => s.GetProperty("position").GetInt32()));
+
+            // A second delete of the same stage, the hidden generic stage and another user's stage.
+            Assert.Equal(
+                HttpStatusCode.NotFound,
+                (await http.DeleteAsync($"/api/projects/{project.Id}/stages/{development.Id}")).StatusCode);
+            var generic = withoutStages.Stages.Single();
+            Assert.Equal(
+                HttpStatusCode.Conflict,
+                (await http.DeleteAsync($"/api/projects/{withoutStages.Id}/stages/{generic.Id}")).StatusCode);
+            Assert.Equal(
+                HttpStatusCode.NotFound,
+                (await http.DeleteAsync($"/api/projects/{foreignProject.Id}/stages/{foreignStage.Id}")).StatusCode);
+
+            // A new stage goes after the remaining ones instead of repeating a position.
+            var added = await http.PostAsJsonAsync($"/api/projects/{project.Id}/stages", new { stageName = "Deploy" });
+            Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+            Assert.Equal(2, (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("position").GetInt32());
+
+            using var verifyScope = factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            Assert.False(await verifyDb.Stages.AnyAsync(s => s.Id == development.Id));
+            Assert.Equal(1, (await verifyDb.Stages.AsNoTracking().SingleAsync(s => s.Id == testing.Id)).Position);
+            Assert.Equal(0, (await verifyDb.Stages.AsNoTracking().SingleAsync(s => s.Id == design.Id)).Position);
+
+            // The database cascade removed the stage's tasks and their tags; other tasks and the tag stay.
+            Assert.False(await verifyDb.Tasks.AnyAsync(t => t.Id == deletedTask.Id || t.Id == secondDeletedTask.Id));
+            Assert.False(await verifyDb.TaskTags.AnyAsync(tt => tt.TaskId == deletedTask.Id));
+            Assert.True(await verifyDb.Tasks.AnyAsync(t => t.Id == keptTask.Id));
+            Assert.True(await verifyDb.TaskTags.AnyAsync(tt => tt.TaskId == keptTask.Id));
+            Assert.True(await verifyDb.Tags.AnyAsync(t => t.Id == urgent.Id));
+
+            // The stage type is kept for the user's other projects.
+            Assert.True(await verifyDb.StageNames.AnyAsync(n => n.Id == development.StageNameId));
+
+            Assert.True(await verifyDb.Stages.AnyAsync(s => s.Id == generic.Id));
+            Assert.True(await verifyDb.Stages.AnyAsync(s => s.Id == foreignStage.Id));
+        }
+        finally
+        {
+            // Deleting the users cascades to clients, projects, stages, tasks, tags and stage names.
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id || u.Id == otherUser.Id).ExecuteDeleteAsync();
+        }
+    }
+
     private AuthenticationHeaderValue Bearer(User user)
     {
         var jwtOptions = factory.Services.GetRequiredService<IOptions<JwtOptions>>();

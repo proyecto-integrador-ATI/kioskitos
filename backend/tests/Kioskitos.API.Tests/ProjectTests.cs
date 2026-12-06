@@ -293,6 +293,186 @@ public sealed class ProjectTests
     }
 
     [Fact]
+    public void UpdateStage_ReplacesTypeAndDetailsAndSetsUpdatedAt_KeepingPositionAndCreation()
+    {
+        var project = CreateProject(hasStages: true);
+        project.AddStage(new StageName(UserId, "Design"));
+        var stage = project.AddStage(
+            new StageName(UserId, "Development"),
+            new StageDetails("Old", ProjectStatus.Planning, 3m, new DateOnly(2027, 1, 1), HasDeliverable: true));
+        var createdAt = stage.CreatedAt;
+        var testing = new StageName(UserId, "Testing");
+        var dueDate = new DateOnly(2027, 4, 1);
+
+        var updated = project.UpdateStage(
+            stage.Id, testing, new StageDetails("  QA  ", ProjectStatus.InProgress, 8.5m, dueDate, HasDeliverable: false));
+
+        Assert.Same(stage, updated);
+        Assert.Equal(testing.Id, updated.StageNameId);
+        Assert.Same(testing, updated.StageName);
+        Assert.Equal("QA", updated.Description);
+        Assert.Equal(ProjectStatus.InProgress, updated.Status);
+        Assert.Equal(8.5m, updated.EstimatedHours);
+        Assert.Equal(dueDate, updated.DueDate);
+        Assert.False(updated.HasDeliverable);
+        Assert.Equal(1, updated.Position);
+        Assert.Equal(createdAt, updated.CreatedAt);
+        Assert.NotNull(updated.UpdatedAt);
+        Assert.Equal(2, project.Stages.Count);
+    }
+
+    [Fact]
+    public void UpdateStage_KeepingItsOwnType_IsAllowed()
+    {
+        var project = CreateProject(hasStages: true);
+        var design = new StageName(UserId, "Design");
+        var stage = project.AddStage(design);
+
+        project.UpdateStage(stage.Id, design, new StageDetails("Wireframes"));
+
+        Assert.Equal(design.Id, stage.StageNameId);
+        Assert.Equal("Wireframes", stage.Description);
+    }
+
+    [Fact]
+    public void UpdateStage_WithTypeOfAnotherStage_Throws()
+    {
+        var project = CreateProject(hasStages: true);
+        var design = new StageName(UserId, "Design");
+        project.AddStage(design);
+        var stage = project.AddStage(new StageName(UserId, "Development"));
+
+        Assert.Throws<InvalidOperationException>(() => project.UpdateStage(stage.Id, design, StageDetails.Empty));
+        Assert.Null(stage.UpdatedAt);
+    }
+
+    [Fact]
+    public void UpdateStage_WithTypeOfAnotherUser_Throws()
+    {
+        var project = CreateProject(hasStages: true);
+        var stage = project.AddStage(new StageName(UserId, "Design"));
+
+        Assert.Throws<InvalidOperationException>(
+            () => project.UpdateStage(stage.Id, new StageName(Guid.NewGuid(), "Testing"), StageDetails.Empty));
+    }
+
+    [Fact]
+    public void UpdateStage_GenericStage_Throws()
+    {
+        var project = CreateProject(hasStages: false);
+        var generic = Assert.Single(project.Stages);
+
+        Assert.Throws<InvalidOperationException>(
+            () => project.UpdateStage(generic.Id, new StageName(UserId, "Design"), StageDetails.Empty));
+        Assert.Null(generic.StageNameId);
+        Assert.Null(generic.UpdatedAt);
+    }
+
+    [Fact]
+    public void UpdateStage_UnknownStage_Throws()
+    {
+        var project = CreateProject(hasStages: true);
+        project.AddStage(new StageName(UserId, "Design"));
+
+        Assert.Throws<ArgumentException>(
+            () => project.UpdateStage(Guid.NewGuid(), new StageName(UserId, "Testing"), StageDetails.Empty));
+    }
+
+    [Fact]
+    public void UpdateStage_WithInvalidDetails_ThrowsAndLeavesStageUntouched()
+    {
+        var project = CreateProject(hasStages: true);
+        var design = new StageName(UserId, "Design");
+        var stage = project.AddStage(design, new StageDetails("Wireframes", EstimatedHours: 4m));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => project.UpdateStage(
+            stage.Id, new StageName(UserId, "Testing"), new StageDetails("QA", EstimatedHours: -1m)));
+
+        Assert.Equal(design.Id, stage.StageNameId);
+        Assert.Equal("Wireframes", stage.Description);
+        Assert.Equal(4m, stage.EstimatedHours);
+        Assert.Null(stage.UpdatedAt);
+    }
+
+    [Fact]
+    public void RemoveStage_RemovesItAndRenumbersTheRemainingStages()
+    {
+        var project = CreateProject(hasStages: true);
+        var design = project.AddStage(new StageName(UserId, "Design"));
+        var development = project.AddStage(new StageName(UserId, "Development"));
+        var testing = project.AddStage(new StageName(UserId, "Testing"));
+
+        var removed = project.RemoveStage(development.Id);
+
+        Assert.Same(development, removed);
+        Assert.Equal([design.Id, testing.Id], project.Stages.OrderBy(s => s.Position).Select(s => s.Id));
+        Assert.Equal(0, design.Position);
+        Assert.Equal(1, testing.Position);
+        Assert.Null(testing.UpdatedAt); // renumbering is not a user edit
+    }
+
+    [Fact]
+    public void RemoveStage_ThenAddStage_PlacesNewStageAtTheEnd()
+    {
+        var project = CreateProject(hasStages: true);
+        var design = project.AddStage(new StageName(UserId, "Design"));
+        project.AddStage(new StageName(UserId, "Development"));
+        var testing = project.AddStage(new StageName(UserId, "Testing"));
+        project.RemoveStage(design.Id);
+
+        var deploy = project.AddStage(new StageName(UserId, "Deploy"));
+
+        Assert.Equal(2, deploy.Position);
+        Assert.Equal(1, testing.Position);
+        Assert.Equal([0, 1, 2], project.Stages.Select(s => s.Position).Order());
+    }
+
+    [Fact]
+    public void RemoveStage_LastNamedStage_LeavesProjectWithoutStages()
+    {
+        var project = CreateProject(hasStages: true);
+        var design = project.AddStage(new StageName(UserId, "Design"));
+
+        project.RemoveStage(design.Id);
+
+        Assert.Empty(project.Stages);
+        Assert.True(project.HasStages);
+    }
+
+    [Fact]
+    public void RemoveStage_ReleasesItsTypeForANewStage()
+    {
+        var project = CreateProject(hasStages: true);
+        var design = new StageName(UserId, "Design");
+        var stage = project.AddStage(design);
+        project.RemoveStage(stage.Id);
+
+        var again = project.AddStage(design);
+
+        Assert.Equal(design.Id, again.StageNameId);
+    }
+
+    [Fact]
+    public void RemoveStage_GenericStage_ThrowsAndKeepsIt()
+    {
+        var project = CreateProject(hasStages: false);
+        var generic = Assert.Single(project.Stages);
+
+        Assert.Throws<InvalidOperationException>(() => project.RemoveStage(generic.Id));
+        Assert.Same(generic, Assert.Single(project.Stages));
+    }
+
+    [Fact]
+    public void RemoveStage_UnknownStage_ThrowsAndKeepsStages()
+    {
+        var project = CreateProject(hasStages: true);
+        var design = project.AddStage(new StageName(UserId, "Design"));
+
+        Assert.Throws<ArgumentException>(() => project.RemoveStage(Guid.NewGuid()));
+        Assert.Same(design, Assert.Single(project.Stages));
+    }
+
+    [Fact]
     public void UpdateDetails_ReplacesDataAndSetsUpdatedAt_WithoutTouchingStages()
     {
         var userId = Guid.NewGuid();

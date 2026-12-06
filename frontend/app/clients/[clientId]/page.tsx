@@ -1,11 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { AppHeader } from "../../../components/AppHeader";
+import { AppShell } from "../../../components/AppShell";
+import { ButtonLink } from "../../../components/Button";
 import { ClientProjectsList } from "../../../components/ClientProjectsList";
 import { DeleteClientButton } from "../../../components/DeleteClientButton";
+import { Alert, LoadError, Loading } from "../../../components/Feedback";
+import { PageHeader, SectionTitle } from "../../../components/PageHeader";
 import { ApiError } from "../../../services/apiError";
 import { getToken } from "../../../services/auth";
 import { getClient, type Client } from "../../../services/clients";
@@ -17,7 +19,7 @@ type State =
   | { kind: "notFound"; clientId: string }
   | { kind: "error"; clientId: string };
 
-const EMPTY_VALUE = "—";
+const CLIENTS_CRUMB = { label: "Clientes", href: "/clients" };
 
 function ClientDetail() {
   const router = useRouter();
@@ -55,121 +57,78 @@ function ClientDetail() {
 
   const view = state.kind !== "loading" && state.clientId === clientId ? state : { kind: "loading" as const };
 
+  if (view.kind === "loaded") return <ClientInfo client={view.client} />;
+
   return (
     <>
-      <Link href="/clients" className="text-small text-green hover:underline">
-        ← Volver a clientes
-      </Link>
-
-      <div className="mt-4">
-        {view.kind === "loading" && (
-          <p role="status" className="text-normal text-green">
-            Cargando cliente…
-          </p>
-        )}
-
-        {view.kind === "notFound" && (
-          <p role="alert" className="text-normal text-red">
-            No encontramos este cliente.
-          </p>
-        )}
-
-        {view.kind === "error" && (
-          <div role="alert" className="flex flex-col items-start gap-3">
-            <p className="text-normal text-red">No pudimos cargar el cliente.</p>
-            <button
-              type="button"
-              onClick={retry}
-              className="rounded-full border border-green px-4 py-2 text-small font-medium text-green hover:bg-white"
-            >
-              Reintentar
-            </button>
-          </div>
-        )}
-
-        {view.kind === "loaded" && <ClientInfo client={view.client} />}
-      </div>
+      <PageHeader title="Cliente" breadcrumb={[CLIENTS_CRUMB, { label: "Cliente" }]} />
+      {view.kind === "loading" && <Loading>Cargando cliente…</Loading>}
+      {view.kind === "notFound" && <Alert>No encontramos este cliente.</Alert>}
+      {view.kind === "error" && <LoadError message="No pudimos cargar el cliente." onRetry={retry} />}
     </>
   );
 }
 
 function ClientInfo({ client }: { client: Client }) {
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-header2 text-green">{client.name}</h1>
-        <div className="flex gap-3">
-          <Link
-            href={`/clients/${client.id}/edit`}
-            className="rounded-full border border-green px-4 py-2 text-small font-medium text-green hover:bg-white"
-          >
-            Editar
-          </Link>
-          <DeleteClientButton clientId={client.id} clientName={client.name} />
-        </div>
-      </div>
+    <>
+      <PageHeader
+        title={client.name}
+        breadcrumb={[CLIENTS_CRUMB, { label: client.name }]}
+        subtitle={client.industry}
+        actions={
+          <>
+            <DeleteClientButton clientId={client.id} clientName={client.name} />
+            <ButtonLink variant="secondary" href={`/clients/${client.id}/edit`}>
+              Editar
+            </ButtonLink>
+            <ButtonLink icon="plus" href={`/clients/${client.id}/projects/new`}>
+              Nuevo proyecto
+            </ButtonLink>
+          </>
+        }
+      />
 
-      <section className="rounded-[20px] border border-green bg-cream p-6 text-green">
-        <h2 className="text-normal font-bold">Datos del cliente</h2>
-        <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-small">
-          <dt>Nombre</dt>
-          <dd>{client.name}</dd>
-          <dt>Rubro</dt>
-          <dd>{client.industry ?? EMPTY_VALUE}</dd>
-          <dt>Observaciones</dt>
-          <dd className="whitespace-pre-line">{client.notes ?? EMPTY_VALUE}</dd>
-        </dl>
+      <section aria-labelledby="client-projects" className="flex flex-col gap-4">
+        <SectionTitle id="client-projects">Proyectos</SectionTitle>
+        <ClientProjectsList clientId={client.id} />
       </section>
 
-      <section className="rounded-[20px] border border-green bg-cream p-6 text-green">
-        <h2 className="text-normal font-bold">Personas de contacto</h2>
-        <ul className="mt-3 flex flex-col gap-3">
+      <section aria-labelledby="client-contacts" className="flex flex-col gap-4">
+        <SectionTitle id="client-contacts">Personas de contacto</SectionTitle>
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {client.contacts.map((contact) => (
-            <li key={contact.id} className="text-small">
-              <p className="font-bold">{contact.name}</p>
-              <p>
-                <a href={`mailto:${contact.email}`} className="break-all hover:underline">
-                  {contact.email}
-                </a>
-              </p>
-              <p>
-                <a href={`tel:${contact.phone.replace(/[^\d+]/g, "")}`} className="hover:underline">
-                  {contact.phone}
-                </a>
-              </p>
+            <li key={contact.id} className="flex flex-col gap-1 rounded-[10px] border border-line bg-white p-4 text-small">
+              <p className="text-small-strong text-green">{contact.name}</p>
+              <a href={`mailto:${contact.email}`} className="break-all text-secondary hover:text-green hover:underline">
+                {contact.email}
+              </a>
+              <a
+                href={`tel:${contact.phone.replace(/[^\d+]/g, "")}`}
+                className="text-secondary hover:text-green hover:underline"
+              >
+                {contact.phone}
+              </a>
             </li>
           ))}
         </ul>
       </section>
 
-      <section className="rounded-[20px] border border-green bg-cream p-6 text-green">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-normal font-bold">Proyectos</h2>
-          <Link
-            href={`/clients/${client.id}/projects/new`}
-            className="rounded-full bg-green px-4 py-2 text-small text-cream hover:opacity-90"
-          >
-            Nuevo proyecto
-          </Link>
-        </div>
-        <div className="mt-3">
-          <ClientProjectsList clientId={client.id} />
-        </div>
+      <section aria-labelledby="client-notes" className="flex flex-col gap-4">
+        <SectionTitle id="client-notes">Notas</SectionTitle>
+        <p className="text-small whitespace-pre-line text-green">{client.notes ?? "Sin notas."}</p>
       </section>
-    </div>
+    </>
   );
 }
 
 export default function ClientPage() {
   return (
-    <div className="flex min-h-screen flex-1 flex-col bg-ash">
-      <AppHeader />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-12">
-        {/* useParams needs a Suspense boundary because cacheComponents is enabled. */}
-        <Suspense fallback={<p className="text-normal text-green">Cargando…</p>}>
-          <ClientDetail />
-        </Suspense>
-      </main>
-    </div>
+    <AppShell active="Clientes">
+      {/* useParams needs a Suspense boundary because cacheComponents is enabled. */}
+      <Suspense fallback={<Loading />}>
+        <ClientDetail />
+      </Suspense>
+    </AppShell>
   );
 }

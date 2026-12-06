@@ -1,12 +1,48 @@
 "use client";
 
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { AppShell } from "../../../../../components/AppShell";
+import { Button } from "../../../../../components/Button";
+import { DeleteStageButton } from "../../../../../components/DeleteStageButton";
+import { LoadError, Loading, Notice } from "../../../../../components/Feedback";
+import { NewTaskModal } from "../../../../../components/NewTaskModal";
+import { PageHeader } from "../../../../../components/PageHeader";
+import { StageModal } from "../../../../../components/StageModal";
+import { StatusBadge } from "../../../../../components/StatusBadge";
+import { TaskPanel } from "../../../../../components/TaskPanel";
 import { TasksSection } from "../../../../../components/TasksSection";
 import { ApiError } from "../../../../../services/apiError";
 import { getToken } from "../../../../../services/auth";
-import { getProject, STATUS_LABELS, type Project, type Stage } from "../../../../../services/projects";
+import {
+  getProject,
+  stageDetails,
+  toStageInput,
+  updateStage,
+  type Project,
+  type Stage,
+  type StageInput,
+} from "../../../../../services/projects";
+import type { ProjectTask } from "../../../../../services/tasks";
+
+const UPDATE_STAGE_ERRORS: Record<string, string> = {
+  project_not_found: "El proyecto ya no existe.",
+  stage_not_found: "La etapa ya no existe.",
+  generic_stage: "Esta etapa no se puede editar.",
+  stage_already_exists: "El proyecto ya tiene otra etapa de ese tipo. Elegí otro.",
+  invalid_data: "Revisá los datos de la etapa.",
+};
+
+const UPDATE_STAGE_GENERIC_ERROR = "No pudimos guardar los cambios de la etapa. Probá de nuevo.";
+
+function updateStageErrorMessage(err: unknown) {
+  if (!(err instanceof ApiError)) return UPDATE_STAGE_GENERIC_ERROR;
+  const errorCode = err.problem?.errorCode;
+  if (errorCode && UPDATE_STAGE_ERRORS[errorCode]) return UPDATE_STAGE_ERRORS[errorCode];
+  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
+  if (err.status === 400) return UPDATE_STAGE_ERRORS.invalid_data;
+  return UPDATE_STAGE_GENERIC_ERROR;
+}
 
 type State =
   | { kind: "loading" }
@@ -17,6 +53,22 @@ function StageDetail() {
   const router = useRouter();
   const { id, stageId } = useParams<{ id: string; stageId: string }>();
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // cacheComponents hides the page instead of unmounting it: close the modal and the panel.
+  useLayoutEffect(
+    () => () => {
+      setCreating(false);
+      setEditing(false);
+      setOpenTaskId(null);
+      setNotice(null);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!getToken()) {
@@ -50,38 +102,137 @@ function StageDetail() {
     };
   }, [id, stageId, router]);
 
-  if (state.kind === "loading") return <p className="p-8 text-slate-600">Cargando…</p>;
-  if (state.kind === "error") {
-    return <p role="alert" className="p-8 text-red-700">{state.message}</p>;
+  function onTaskCreated(task: ProjectTask) {
+    setCreating(false);
+    setNotice(`Creamos la tarea «${task.name}».`);
+    setReloadKey((k) => k + 1);
+    // The dialog lets the user pick another stage, so the count of the task's own stage is bumped.
+    setState((current) => {
+      if (current.kind !== "loaded") return current;
+      const bump = (s: Stage) => (s.id === task.stageId ? { ...s, taskCount: s.taskCount + 1 } : s);
+      return {
+        kind: "loaded",
+        project: { ...current.project, stages: current.project.stages.map(bump) },
+        stage: bump(current.stage),
+      };
+    });
+  }
+
+  /** Saves the edited stage; returns the message to show in the dialog when it fails. */
+  async function saveStage(input: StageInput) {
+    let updated: Stage;
+    try {
+      updated = await updateStage(id, stageId, input);
+    } catch (err) {
+      return updateStageErrorMessage(err);
+    }
+    setEditing(false);
+    setNotice(`Guardamos los cambios de la etapa «${updated.name}».`);
+    // The position does not change, so replacing the stage in place keeps the project's order.
+    setState((current) =>
+      current.kind === "loaded"
+        ? {
+            kind: "loaded",
+            project: {
+              ...current.project,
+              stages: current.project.stages.map((s) => (s.id === updated.id ? updated : s)),
+            },
+            stage: updated,
+          }
+        : current,
+    );
+  }
+
+  if (state.kind !== "loaded") {
+    return (
+      <AppShell active="Proyectos">
+        <PageHeader title="Etapa" breadcrumb={[{ label: "Proyectos", href: "/projects" }, { label: "Etapa" }]} />
+        {state.kind === "loading" ? <Loading /> : <LoadError message={state.message} />}
+      </AppShell>
+    );
   }
 
   const { project, stage } = state;
+  const details = stageDetails(stage);
 
   return (
-    <main className="mx-auto w-full max-w-3xl p-8">
-      <Link href={`/projects/${project.id}`} className="text-sm text-slate-600 hover:underline">
-        ← Volver a {project.name}
-      </Link>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold">{stage.name}</h1>
-        <Link
-          href={`/projects/${project.id}/tasks/new?stageId=${stage.id}`}
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm text-white hover:bg-slate-700"
-        >
-          Nueva tarea
-        </Link>
-      </div>
-      <p className="mt-2 text-sm text-slate-600">Estado: {STATUS_LABELS[stage.status]}</p>
+    <AppShell
+      active="Proyectos"
+      panel={
+        openTaskId && (
+          <TaskPanel
+            projectId={project.id}
+            taskId={openTaskId}
+            context={`${project.name} · ${stage.name}`}
+            onClose={() => setOpenTaskId(null)}
+            onStatusChanged={() => setReloadKey((k) => k + 1)}
+          />
+        )
+      }
+    >
+      <PageHeader
+        title={stage.name}
+        breadcrumb={[
+          { label: "Proyectos", href: "/projects" },
+          { label: project.name, href: `/projects/${project.id}` },
+          { label: stage.name },
+        ]}
+        badge={<StatusBadge status={stage.status} />}
+        subtitle={details.length > 0 ? details.join(" · ") : undefined}
+        actions={
+          <>
+            <DeleteStageButton projectId={project.id} stage={stage} />
+            <Button variant="secondary" onClick={() => setEditing(true)}>
+              Editar etapa
+            </Button>
+            <Button icon="plus" onClick={() => setCreating(true)}>
+              Nueva tarea
+            </Button>
+          </>
+        }
+      />
 
-      <TasksSection projectId={project.id} stages={project.stages} stageId={stage.id} />
-    </main>
+      {stage.description && <p className="max-w-[720px] text-small whitespace-pre-line text-green">{stage.description}</p>}
+      {notice && <Notice>{notice}</Notice>}
+
+      <TasksSection
+        projectId={project.id}
+        stages={project.stages}
+        stageId={stage.id}
+        selectedTaskId={openTaskId}
+        onOpenTask={setOpenTaskId}
+        onAddTask={() => setCreating(true)}
+        reloadKey={reloadKey}
+      />
+
+      {editing && (
+        <StageModal
+          stage={toStageInput(stage)}
+          // Its own type can be kept; the ones of the other stages cannot be picked.
+          unavailableStageNames={project.stages.filter((s) => s.id !== stage.id).map((s) => s.name)}
+          onSave={saveStage}
+          onClose={() => setEditing(false)}
+        />
+      )}
+
+      {creating && (
+        <NewTaskModal
+          projects={[{ id: project.id, name: project.name }]}
+          defaultProjectId={project.id}
+          defaultStageId={stage.id}
+          stages={project.stages}
+          onClose={() => setCreating(false)}
+          onCreated={onTaskCreated}
+        />
+      )}
+    </AppShell>
   );
 }
 
 export default function StagePage() {
   // useParams needs a Suspense boundary because cacheComponents is enabled.
   return (
-    <Suspense fallback={<p className="p-8 text-slate-600">Cargando…</p>}>
+    <Suspense fallback={<Loading />}>
       <StageDetail />
     </Suspense>
   );
