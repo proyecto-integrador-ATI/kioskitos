@@ -1,8 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { AppShell } from "../../../../../components/AppShell";
+import { LoadError, Loading } from "../../../../../components/Feedback";
+import { PageHeader } from "../../../../../components/PageHeader";
 import { TaskForm, type TaskFormOutput } from "../../../../../components/TaskForm";
 import { ApiError } from "../../../../../services/apiError";
 import { getToken } from "../../../../../services/auth";
@@ -60,9 +62,13 @@ function NewTaskForm() {
       .catch(() => setAvailableTags([]));
   }, [id, router]);
 
-  if (state.kind === "loading") return <p className="p-8 text-slate-600">Cargando…</p>;
-  if (state.kind === "error") {
-    return <p role="alert" className="p-8 text-red-700">{state.message}</p>;
+  if (state.kind !== "loaded") {
+    return (
+      <>
+        <PageHeader title="Nueva tarea" breadcrumb={[{ label: "Proyectos", href: "/projects" }, { label: "Nueva tarea" }]} />
+        {state.kind === "loading" ? <Loading /> : <LoadError message={state.message} />}
+      </>
+    );
   }
 
   const { project } = state;
@@ -84,12 +90,15 @@ function NewTaskForm() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-3xl p-8">
-      <Link href={`/projects/${project.id}`} className="text-sm text-slate-600 hover:underline">
-        ← Volver al proyecto
-      </Link>
-      <h1 className="mt-4 text-2xl font-bold">Nueva tarea</h1>
-      <p className="mt-1 text-sm text-slate-600">{project.name}</p>
+    <>
+      <PageHeader
+        title="Nueva tarea"
+        breadcrumb={[
+          { label: "Proyectos", href: "/projects" },
+          { label: project.name, href: `/projects/${project.id}` },
+          { label: "Nueva tarea" },
+        ]}
+      />
 
       <TaskForm
         // Remount when the project or the preselected stage changes: the hidden page is reused.
@@ -102,15 +111,17 @@ function NewTaskForm() {
         cancelHref={`/projects/${project.id}`}
         onSubmit={onSubmit}
       />
-    </main>
+    </>
   );
 }
 
 export default function NewTaskPage() {
   // useParams needs a Suspense boundary because cacheComponents is enabled.
   return (
-    <Suspense fallback={<p className="p-8 text-slate-600">Cargando…</p>}>
-      <NewTaskForm />
-    </Suspense>
+    <AppShell active="Proyectos">
+      <Suspense fallback={<Loading />}>
+        <NewTaskForm />
+      </Suspense>
+    </AppShell>
   );
 }

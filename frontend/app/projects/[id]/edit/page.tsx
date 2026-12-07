@@ -1,8 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { AppShell } from "../../../../components/AppShell";
+import { Alert, LoadError, Loading } from "../../../../components/Feedback";
+import { PageHeader } from "../../../../components/PageHeader";
 import {
   ProjectForm,
   toProjectFormValues,
@@ -97,37 +99,22 @@ function EditProject() {
   const view =
     state.kind !== "loading" && state.projectId === id ? state : { kind: "loading" as const };
 
+  const projectName = view.kind === "loaded" ? view.project.name : "Proyecto";
+
   return (
-    <main className="mx-auto w-full max-w-3xl p-8">
-      <Link href={detailHref} className="text-sm text-slate-600 hover:underline">
-        ← Volver al proyecto
-      </Link>
-      <h1 className="mt-4 text-2xl font-bold">Editar proyecto</h1>
+    <AppShell active={fromAllProjects ? "Proyectos" : "Clientes"}>
+      <PageHeader
+        title="Editar proyecto"
+        breadcrumb={[
+          { label: "Proyectos", href: "/projects" },
+          { label: projectName, href: detailHref },
+          { label: "Editar" },
+        ]}
+      />
 
-      {view.kind === "loading" && (
-        <p role="status" className="mt-4 text-slate-600">
-          Cargando proyecto…
-        </p>
-      )}
-
-      {view.kind === "notFound" && (
-        <p role="alert" className="mt-4 text-red-700">
-          No encontramos este proyecto.
-        </p>
-      )}
-
-      {view.kind === "error" && (
-        <div role="alert" className="mt-4 flex flex-col items-start gap-3">
-          <p className="text-red-700">No pudimos cargar el proyecto.</p>
-          <button
-            type="button"
-            onClick={retry}
-            className="rounded-md border border-slate-300 px-4 py-2 text-sm hover:bg-slate-100"
-          >
-            Reintentar
-          </button>
-        </div>
-      )}
+      {view.kind === "loading" && <Loading>Cargando proyecto…</Loading>}
+      {view.kind === "notFound" && <Alert>No encontramos este proyecto.</Alert>}
+      {view.kind === "error" && <LoadError message="No pudimos cargar el proyecto." onRetry={retry} />}
 
       {view.kind === "loaded" && (
         <ProjectForm
@@ -143,14 +130,14 @@ function EditProject() {
           cancelHref={detailHref}
         />
       )}
-    </main>
+    </AppShell>
   );
 }
 
 export default function EditProjectPage() {
   // useParams needs a Suspense boundary because cacheComponents is enabled.
   return (
-    <Suspense fallback={<p className="p-8 text-slate-600">Cargando…</p>}>
+    <Suspense fallback={<Loading />}>
       <EditProject />
     </Suspense>
   );

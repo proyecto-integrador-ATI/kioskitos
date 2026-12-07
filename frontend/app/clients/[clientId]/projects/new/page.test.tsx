@@ -64,8 +64,8 @@ describe("NewProjectPage", () => {
     mockApi();
     render(<NewProjectPage />);
 
-    await userEvent.type(screen.getByLabelText("Nombre *"), "  Website ");
-    await userEvent.type(screen.getByLabelText("Objetivos"), "Launch");
+    await userEvent.type(screen.getByLabelText("Nombre"), "  Website ");
+    await userEvent.type(screen.getByLabelText(/^Objetivos/), "Launch");
     await userEvent.selectOptions(screen.getByLabelText("Estado"), "En curso");
     await userEvent.click(await screen.findByLabelText("Branding"));
     await userEvent.type(screen.getByLabelText("Nueva etiqueta"), "Web{Enter}");
@@ -92,22 +92,22 @@ describe("NewProjectPage", () => {
     mockApi();
     render(<NewProjectPage />);
 
-    await userEvent.type(screen.getByLabelText("Nombre *"), "App");
+    await userEvent.type(screen.getByLabelText("Nombre"), "App");
     await userEvent.click(screen.getByLabelText("El proyecto tiene etapas"));
     await addStage("Diseño", async () => {
-      await userEvent.type(within(dialog()).getByLabelText("Horas estimadas"), "12,5");
+      await userEvent.type(within(dialog()).getByLabelText(/^Horas estimadas/), "12,5");
       await userEvent.click(within(dialog()).getByLabelText("Tiene entregable para el cliente"));
     });
     await addStage("Desarrollo", async () => {
-      await userEvent.type(within(dialog()).getByLabelText("Descripción"), "Front y back");
+      await userEvent.type(within(dialog()).getByLabelText(/^Descripción/), "Front y back");
       await userEvent.selectOptions(within(dialog()).getByLabelText("Estado"), "InProgress");
     });
 
     // Nothing is sent until the project is created.
     expect(apiFetch).not.toHaveBeenCalledWith("/api/projects", expect.anything());
     expect(stageItems()).toEqual([
-      "1. Diseño (Planificación)12,5 h estimadas · Con entregable",
-      "2. Desarrollo (En curso)Front y back",
+      "1. DiseñoPlanificación · 12,5 h estimadas · Con entregable",
+      "2. DesarrolloEn cursoFront y back",
     ]);
 
     await userEvent.click(screen.getByRole("button", { name: "Crear proyecto" }));
@@ -145,20 +145,20 @@ describe("NewProjectPage", () => {
 
     await userEvent.click(screen.getByLabelText("El proyecto tiene etapas"));
     await addStage("Diseño", async () => {
-      await userEvent.type(within(dialog()).getByLabelText("Descripción"), "Wireframes");
+      await userEvent.type(within(dialog()).getByLabelText(/^Descripción/), "Wireframes");
     });
     await userEvent.click(screen.getByRole("button", { name: "Editar la etapa Diseño" }));
 
     expect(within(dialog()).getByRole("heading", { name: "Editar etapa" })).toBeInTheDocument();
     // Its own type is not blocked while editing it.
     expect(within(dialog()).getByRole("combobox", { name: "Tipo de etapa" })).toHaveValue("Diseño");
-    expect(within(dialog()).getByLabelText("Descripción")).toHaveValue("Wireframes");
+    expect(within(dialog()).getByLabelText(/^Descripción/)).toHaveValue("Wireframes");
 
     await userEvent.selectOptions(within(dialog()).getByLabelText("Estado"), "Finished");
     await userEvent.click(within(dialog()).getByRole("button", { name: "Guardar cambios" }));
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(stageItems()).toEqual(["1. Diseño (Finalizado)Wireframes"]);
+    expect(stageItems()).toEqual(["1. DiseñoFinalizadoWireframes"]);
   });
 
   it("removes a stage", async () => {
@@ -171,7 +171,7 @@ describe("NewProjectPage", () => {
     await addStage("Desarrollo");
     await userEvent.click(screen.getByRole("button", { name: "Quitar la etapa Diseño" }));
 
-    expect(stageItems()).toEqual(["1. Desarrollo (Planificación)"]);
+    expect(stageItems()).toEqual(["1. DesarrolloPlanificación"]);
   });
 
   it("closes the stage dialog without adding anything when the user cancels", async () => {
@@ -192,7 +192,7 @@ describe("NewProjectPage", () => {
     mockApi();
     render(<NewProjectPage />);
 
-    await userEvent.type(screen.getByLabelText("Nombre *"), "App");
+    await userEvent.type(screen.getByLabelText("Nombre"), "App");
     await userEvent.selectOptions(screen.getByLabelText("Estado"), "En curso");
     await userEvent.click(await screen.findByLabelText("Branding"));
     await userEvent.click(screen.getByLabelText("El proyecto tiene etapas"));
@@ -200,7 +200,7 @@ describe("NewProjectPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Crear proyecto" }));
 
     expect(push).toHaveBeenCalledWith("/projects/p1");
-    expect(screen.getByLabelText("Nombre *")).toHaveValue("");
+    expect(screen.getByLabelText("Nombre")).toHaveValue("");
     expect(screen.getByLabelText("Estado")).toHaveValue("Planning");
     expect(screen.getByLabelText("Branding")).not.toBeChecked();
     expect(screen.getByLabelText("El proyecto tiene etapas")).not.toBeChecked();
@@ -215,7 +215,7 @@ describe("NewProjectPage", () => {
     mockApi();
     render(<NewProjectPage />);
 
-    await userEvent.type(screen.getByLabelText("Nombre *"), "App");
+    await userEvent.type(screen.getByLabelText("Nombre"), "App");
     await userEvent.click(screen.getByLabelText("El proyecto tiene etapas"));
     await userEvent.click(screen.getByRole("button", { name: "Crear proyecto" }));
 
@@ -232,7 +232,7 @@ describe("NewProjectPage", () => {
     mockApi();
     render(<NewProjectPage />);
 
-    await userEvent.type(screen.getByLabelText("Nombre *"), "App");
+    await userEvent.type(screen.getByLabelText("Nombre"), "App");
     await userEvent.click(screen.getByLabelText("El proyecto tiene etapas"));
     await addStage("Diseño");
     await userEvent.click(screen.getByLabelText("El proyecto tiene etapas"));
@@ -246,11 +246,11 @@ describe("NewProjectPage", () => {
     mockApi();
     render(<NewProjectPage />);
 
-    await userEvent.type(screen.getByLabelText("Nombre *"), "   ");
+    await userEvent.type(screen.getByLabelText("Nombre"), "   ");
     await userEvent.click(screen.getByRole("button", { name: "Crear proyecto" }));
 
     expect(await screen.findByText("El nombre es obligatorio.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Nombre *")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Nombre")).toHaveAttribute("aria-invalid", "true");
     expect(apiFetch).not.toHaveBeenCalledWith("/api/projects", expect.anything());
   });
 
@@ -259,13 +259,13 @@ describe("NewProjectPage", () => {
     mockApi(() => Promise.reject(new Error("network")));
     render(<NewProjectPage />);
 
-    await userEvent.type(screen.getByLabelText("Nombre *"), "Website");
-    await userEvent.type(screen.getByLabelText("Alcance"), "Landing");
+    await userEvent.type(screen.getByLabelText("Nombre"), "Website");
+    await userEvent.type(screen.getByLabelText(/^Alcance/), "Landing");
     await userEvent.click(screen.getByRole("button", { name: "Crear proyecto" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos crear el proyecto.");
-    expect(screen.getByLabelText("Nombre *")).toHaveValue("Website");
-    expect(screen.getByLabelText("Alcance")).toHaveValue("Landing");
+    expect(screen.getByLabelText("Nombre")).toHaveValue("Website");
+    expect(screen.getByLabelText(/^Alcance/)).toHaveValue("Landing");
     expect(screen.getByRole("button", { name: "Crear proyecto" })).toBeEnabled();
   });
 
@@ -274,7 +274,7 @@ describe("NewProjectPage", () => {
     mockApi(() => Promise.reject(new ApiError(404, { errorCode: "client_not_found" })));
     render(<NewProjectPage />);
 
-    await userEvent.type(screen.getByLabelText("Nombre *"), "Website");
+    await userEvent.type(screen.getByLabelText("Nombre"), "Website");
     await userEvent.click(screen.getByRole("button", { name: "Crear proyecto" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("El cliente no existe.");

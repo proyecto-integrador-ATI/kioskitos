@@ -25,7 +25,8 @@ describe("ClientProjectsList", () => {
 
     const link = await screen.findByRole("link", { name: "Website" });
     expect(link).toHaveAttribute("href", "/projects/p1");
-    expect(screen.getByText("En curso · Entrega: 01/03/2027")).toBeInTheDocument();
+    expect(screen.getByText("En curso")).toBeInTheDocument();
+    expect(screen.getByText("1 mar")).toBeInTheDocument();
     expect(apiFetch).toHaveBeenCalledWith(
       "/api/clients/c1/projects",
       expect.objectContaining({ headers: { Authorization: "Bearer jwt" } }),
