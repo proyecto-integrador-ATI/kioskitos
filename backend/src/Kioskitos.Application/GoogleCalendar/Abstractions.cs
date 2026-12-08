@@ -19,6 +19,42 @@ public interface IGoogleCalendarGateway
     Task<string> CreateCalendarAsync(string refreshToken, string name, CancellationToken ct);
 }
 
+/// <summary>
+/// Event to create in Google. <see cref="EventId"/> is chosen by Kioskitos so a repeated insert is
+/// detected. For all-day events the dates are 00:00 UTC and <see cref="EndsAt"/> is exclusive.
+/// </summary>
+public sealed record GoogleEventData(
+    string CalendarId,
+    string EventId,
+    string Summary,
+    string? Description,
+    DateTime StartsAt,
+    DateTime EndsAt,
+    bool IsAllDay);
+
+public enum GoogleEventInsertStatus
+{
+    Created,
+    AuthorizationRevoked,
+    CalendarNotFound,
+    Unavailable
+}
+
+public sealed record GoogleEventInsertResult(GoogleEventInsertStatus Status, string? EventId)
+{
+    public static GoogleEventInsertResult Created(string eventId) => new(GoogleEventInsertStatus.Created, eventId);
+    public static GoogleEventInsertResult Failed(GoogleEventInsertStatus status) => new(status, null);
+}
+
+public interface IGoogleCalendarEventGateway
+{
+    /// <summary>
+    /// Creates the event in the calendar, refreshing the access token with the refresh token.
+    /// Google failures are returned as a status instead of thrown, so the event can stay pending.
+    /// </summary>
+    Task<GoogleEventInsertResult> InsertEventAsync(string refreshToken, GoogleEventData data, CancellationToken ct);
+}
+
 public interface ITokenProtector
 {
     string Protect(string plainText);

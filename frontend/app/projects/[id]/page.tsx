@@ -13,6 +13,7 @@ import { StatusBadge } from "../../../components/StatusBadge";
 import { TagList } from "../../../components/Tag";
 import { TaskPanel } from "../../../components/TaskPanel";
 import { TasksSection } from "../../../components/TasksSection";
+import { ScheduleEventButton } from "../../../components/ScheduleEventButton";
 import { ApiError } from "../../../services/apiError";
 import { getToken } from "../../../services/auth";
 import { getClient } from "../../../services/clients";
@@ -262,6 +263,7 @@ function ProjectDetail() {
             >
               Editar proyecto
             </ButtonLink>
+            <ScheduleEventButton link={{ type: "Project", id: project.id }} dueDate={project.dueDate} />
             <Button icon="plus" onClick={() => setCreating({})}>
               Nueva tarea
             </Button>

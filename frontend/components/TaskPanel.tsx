@@ -10,6 +10,7 @@ import { Alert, LoadError, Loading } from "./Feedback";
 import { Icon } from "./Icon";
 import { StatusBadge } from "./StatusBadge";
 import { TagList } from "./Tag";
+import { ScheduleEventButton } from "./ScheduleEventButton";
 
 type State =
   | { kind: "loading" }
@@ -150,6 +151,7 @@ export function TaskDetails({
         <ButtonLink variant="secondary" href={`/projects/${project.id}/tasks/${task.id}/edit`}>
           Editar tarea
         </ButtonLink>
+        <ScheduleEventButton link={{ type: "Task", id: task.id, projectId: project.id }} dueDate={task.dueDate} />
       </div>
     </div>
   );

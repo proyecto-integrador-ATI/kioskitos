@@ -15,6 +15,7 @@ using Kioskitos.Application.Tags;
 using System.Text.Json.Serialization;
 using Kioskitos.Application.Users;
 using Kioskitos.Application.ProjectTasks;
+using Kioskitos.Application.Events;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -43,6 +44,10 @@ builder.Services.AddScoped<UpdateProjectTaskService>();
 builder.Services.AddScoped<TagService>();
 builder.Services.AddScoped<StageNameService>();
 builder.Services.AddScoped<UserProfileService>();
+builder.Services.AddScoped<GoogleEventSynchronizer>();
+builder.Services.AddScoped<CreateEventService>();
+builder.Services.AddScoped<SyncEventService>();
+builder.Services.AddScoped<EventQueryService>();
 
 builder.Services
     .AddOptions<JwtOptions>()

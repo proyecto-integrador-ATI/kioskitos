@@ -62,6 +62,15 @@ describe("ProfilePage", () => {
     expect(screen.getByLabelText(/^Tarifa por hora/)).toHaveValue(20);
   });
 
+  it("offers to create an event next to the Google Calendar integration", async () => {
+    await renderLoaded();
+
+    apiFetch.mockResolvedValue([]); // clients and projects of the link selector
+    await userEvent.click(screen.getByRole("button", { name: "Nuevo evento" }));
+
+    expect(screen.getByRole("dialog", { name: "Nuevo evento" })).toBeInTheDocument();
+  });
+
   it("saves only the editable fields and shows the updated values", async () => {
     await renderLoaded();
     apiFetch.mockResolvedValueOnce({ ...PROFILE, name: "Ana María", industry: null, hourlyRate: 35.5 });

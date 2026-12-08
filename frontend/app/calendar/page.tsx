@@ -6,6 +6,7 @@ import { AppShell } from "../../components/AppShell";
 import { Loading } from "../../components/Feedback";
 import { GoogleCalendarCard } from "../../components/GoogleCalendarCard";
 import { PageHeader } from "../../components/PageHeader";
+import { ScheduleEventButton } from "../../components/ScheduleEventButton";
 import { apiFetch } from "../../services/api";
 import { clearToken, getToken } from "../../services/auth";
 
@@ -35,6 +36,7 @@ export default function CalendarPage() {
         title="Google Calendar"
         breadcrumb={[{ label: "Mi cuenta", href: "/profile" }, { label: "Google Calendar" }]}
         subtitle={me && `Sesión iniciada como ${me.email}`}
+        actions={<ScheduleEventButton />}
       />
       {me ? <GoogleCalendarCard /> : <Loading />}
     </AppShell>
