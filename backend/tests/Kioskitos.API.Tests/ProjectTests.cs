@@ -428,6 +428,25 @@ public sealed class ProjectTests
     }
 
     [Fact]
+    public void AddStageAndRemoveStage_BumpStagesVersion()
+    {
+        var project = CreateProject(hasStages: true);
+        Assert.Equal(0, project.StagesVersion);
+
+        var design = project.AddStage(new StageName(UserId, "Design"));
+        var development = project.AddStage(new StageName(UserId, "Development"));
+        Assert.Equal(2, project.StagesVersion);
+
+        project.RemoveStage(design.Id);
+        Assert.Equal(3, project.StagesVersion);
+
+        // Editing a stage or the project keeps the stage list and its positions, so they do not count.
+        project.UpdateStage(development.Id, new StageName(UserId, "Testing"), new StageDetails());
+        project.UpdateDetails(ClientId, "Renamed", null, null, null, ProjectStatus.Planning, null);
+        Assert.Equal(3, project.StagesVersion);
+    }
+
+    [Fact]
     public void RemoveStage_LastNamedStage_LeavesProjectWithoutStages()
     {
         var project = CreateProject(hasStages: true);

@@ -38,6 +38,28 @@ public sealed class DeleteStageServiceTests
     }
 
     [Fact]
+    public async Task Delete_WhenAnotherRequestDeletedTheStageFirst_ReturnsStageNotFound()
+    {
+        var project = SavedProject();
+        var design = project.AddStage(new StageName(UserId, "Design"));
+        _projects.FailNextSaveWithConcurrencyConflict = true;
+        // The fake shares one instance between loads, so on the retry the stage is already gone,
+        // as when another request deleted it before our save.
+        var loads = 0;
+        _projects.LoadForUpdate = () =>
+        {
+            loads++;
+            return project;
+        };
+
+        var result = await CreateService().DeleteAsync(UserId, project.Id, design.Id, CancellationToken.None);
+
+        Assert.Equal(DeleteStageError.StageNotFound, result.Error);
+        Assert.Equal(2, loads);
+        Assert.Equal(1, _projects.SaveChangesCalls); // only the failed attempt
+    }
+
+    [Fact]
     public async Task Delete_LastNamedStage_Succeeds()
     {
         var project = SavedProject();

@@ -648,6 +648,67 @@ public sealed class ProjectsDatabaseTests(KioskitosWebApplicationFactory factory
         }
     }
 
+    [RequiresDatabaseFact]
+    public async Task DeleteStage_WhenAStageWasAddedConcurrently_RetriesAndKeepsPositionsContiguous()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "stages-delete-race@example.com", "Db User");
+        var client = new Client(user.Id, "Acme", null, null);
+        client.AddContact("Ana", "ana@acme.com", "099123456");
+        var project = new Project(user.Id, client.Id, "App", null, null, null, true, null);
+        var design = project.AddStage(new StageName(user.Id, "Design"));
+        project.AddStage(new StageName(user.Id, "Development"));
+        project.AddStage(new StageName(user.Id, "Testing"));
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(user);
+            db.Clients.Add(client);
+            db.Projects.Add(project);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            // Request B loads the three stages and removes "Design", renumbering the rest, but has
+            // not saved yet.
+            using var scopeB = factory.Services.CreateScope();
+            var projectsB = scopeB.ServiceProvider.GetRequiredService<IProjectRepository>();
+            var projectB = await projectsB.GetForUpdateAsync(user.Id, project.Id, CancellationToken.None);
+            projectB!.RemoveStage(design.Id);
+
+            // Meanwhile request A adds "Deploy" at position 3, computed from the same three stages.
+            using (var scopeA = factory.Services.CreateScope())
+            {
+                var resultA = await scopeA.ServiceProvider.GetRequiredService<AddStageService>().AddAsync(
+                    user.Id, new AddStageCommand(project.Id, new StageInput("Deploy")), CancellationToken.None);
+                Assert.True(resultA.Succeeded);
+            }
+
+            // A bumped StagesVersion, so B's stale save is rejected instead of leaving positions
+            // [0, 1, 3]; the service's retry starts from the four stages A left.
+            Assert.False(await projectsB.TrySaveChangesAsync(CancellationToken.None));
+            var retryB = await scopeB.ServiceProvider.GetRequiredService<DeleteStageService>().DeleteAsync(
+                user.Id, project.Id, design.Id, CancellationToken.None);
+            Assert.True(retryB.Succeeded);
+
+            using var verifyScope = factory.Services.CreateScope();
+            var stored = await verifyScope.ServiceProvider.GetRequiredService<AppDbContext>().Stages.AsNoTracking()
+                .Where(s => s.ProjectId == project.Id)
+                .OrderBy(s => s.Position)
+                .Select(s => new { s.Position, Name = s.StageName!.Name })
+                .ToListAsync();
+            Assert.Equal(["Development", "Testing", "Deploy"], stored.Select(s => s.Name));
+            Assert.Equal([0, 1, 2], stored.Select(s => s.Position));
+        }
+        finally
+        {
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
+        }
+    }
+
     private AuthenticationHeaderValue Bearer(User user)
     {
         var jwtOptions = factory.Services.GetRequiredService<IOptions<JwtOptions>>();

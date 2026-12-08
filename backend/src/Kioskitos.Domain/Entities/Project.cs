@@ -22,6 +22,13 @@ public sealed class Project
     public DateTime? UpdatedAt { get; private set; }
     public DateOnly? DueDate { get; private set; }
 
+    /// <summary>
+    /// Bumped each time a stage is added or removed. Persisted as a concurrency token, so two
+    /// requests that read the same stage list cannot both save positions computed from it: the
+    /// second save fails and the service starts over from a fresh load.
+    /// </summary>
+    public int StagesVersion { get; private set; }
+
     public IReadOnlyCollection<ProjectTag> Tags => _tags.AsReadOnly();
     public IReadOnlyCollection<Stage> Stages => _stages.AsReadOnly();
 
@@ -103,6 +110,7 @@ public sealed class Project
 
         var stage = Stage.CreateNamed(Id, stageName, _stages.Count, details ?? StageDetails.Empty);
         _stages.Add(stage);
+        StagesVersion++;
         return stage;
     }
 
@@ -163,6 +171,7 @@ public sealed class Project
             remaining.MoveTo(position++);
         }
 
+        StagesVersion++;
         return stage;
     }
 

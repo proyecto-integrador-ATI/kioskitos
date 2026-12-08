@@ -33,32 +33,40 @@ const optionalText = (max: number, label: string) =>
  * Form rules. Text fields are edited as strings and the schema turns them into the
  * payload the backend expects (trimmed, empty optional fields omitted).
  */
-const projectSchema = z
-  .object({
-    clientId: z.string().min(1, "Elegí un cliente."),
-    name: z
-      .string()
-      .trim()
-      .min(1, "El nombre es obligatorio.")
-      .max(200, "El nombre no puede superar los 200 caracteres."),
-    description: optionalText(2000, "La descripción"),
-    objectives: optionalText(2000, "Los objetivos"),
-    scope: optionalText(2000, "El alcance"),
-    status: z.enum(Object.keys(STATUS_LABELS) as [ProjectStatus, ...ProjectStatus[]]),
-    dueDate: z.string().transform((v) => v || undefined),
-    hasStages: z.boolean(),
-    // Each one is already validated by the stage dialog.
-    stages: z.array(z.custom<StageInput>()),
-    tags: z.array(z.string()),
-  })
-  .superRefine((data, ctx) => {
-    if (data.hasStages && data.stages.length === 0) {
-      ctx.addIssue({ code: "custom", path: ["stages"], message: "Agregá al menos una etapa." });
-    }
-  });
+const projectFields = z.object({
+  clientId: z.string().min(1, "Elegí un cliente."),
+  name: z
+    .string()
+    .trim()
+    .min(1, "El nombre es obligatorio.")
+    .max(200, "El nombre no puede superar los 200 caracteres."),
+  description: optionalText(2000, "La descripción"),
+  objectives: optionalText(2000, "Los objetivos"),
+  scope: optionalText(2000, "El alcance"),
+  status: z.enum(Object.keys(STATUS_LABELS) as [ProjectStatus, ...ProjectStatus[]]),
+  dueDate: z.string().transform((v) => v || undefined),
+  hasStages: z.boolean(),
+  // Each one is already validated by the stage dialog.
+  stages: z.array(z.custom<StageInput>()),
+  tags: z.array(z.string()),
+});
 
-export type ProjectFormValues = z.input<typeof projectSchema>;
-export type ProjectFormData = z.output<typeof projectSchema>;
+/**
+ * A new project with stages needs at least one. Editing does not ask for it: the stages are
+ * hidden there (they are managed from the project page), and deleting the last stage leaves a
+ * valid project that must stay editable.
+ */
+const projectSchema = (mode: "create" | "edit") =>
+  mode === "edit"
+    ? projectFields
+    : projectFields.superRefine((data, ctx) => {
+        if (data.hasStages && data.stages.length === 0) {
+          ctx.addIssue({ code: "custom", path: ["stages"], message: "Agregá al menos una etapa." });
+        }
+      });
+
+export type ProjectFormValues = z.input<typeof projectFields>;
+export type ProjectFormData = z.output<typeof projectFields>;
 
 export const emptyProjectForm = (clientId: string): ProjectFormValues => ({
   clientId,
@@ -152,7 +160,7 @@ export function ProjectForm({
     setValue,
     formState: { errors, isSubmitting, isSubmitted },
   } = useForm<ProjectFormValues, unknown, ProjectFormData>({
-    resolver: zodResolver(projectSchema),
+    resolver: zodResolver(projectSchema(mode)),
     defaultValues,
   });
 
