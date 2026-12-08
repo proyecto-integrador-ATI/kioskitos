@@ -5,8 +5,17 @@ import { StatusBadge } from "./StatusBadge";
 import { TagList } from "./Tag";
 
 // Columns of the Figma listing: Proyecto, Cliente (optional), Entrega, Estado, Etiquetas.
-const COLUMNS_WITH_CLIENT = "md:grid-cols-[minmax(0,1fr)_200px_120px_130px_150px]";
-const COLUMNS_WITHOUT_CLIENT = "md:grid-cols-[minmax(0,1fr)_120px_130px_150px]";
+// The grid only starts once the content area (AppShell's @container) leaves room for the fixed
+// tracks plus a readable name column (896 px with the client, 768 px without); below that the
+// row wraps. Full class names so Tailwind finds them.
+const LAYOUT_WITH_CLIENT = {
+  row: "@4xl:grid @4xl:grid-cols-[minmax(0,1fr)_200px_120px_130px_150px]",
+  name: "@4xl:w-auto",
+};
+const LAYOUT_WITHOUT_CLIENT = {
+  row: "@3xl:grid @3xl:grid-cols-[minmax(0,1fr)_120px_130px_150px]",
+  name: "@3xl:w-auto",
+};
 
 type ProjectRowProps = {
   href: string;
@@ -20,16 +29,15 @@ type ProjectRowProps = {
 
 /** A row of a projects listing (Figma "ProjectRow"). */
 export function ProjectRow({ href, name, dueDate, status, tags, client }: ProjectRowProps) {
+  const layout = client ? LAYOUT_WITH_CLIENT : LAYOUT_WITHOUT_CLIENT;
   return (
     <li
-      className={`relative flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-3 hover:bg-white/60 md:grid ${
-        client ? COLUMNS_WITH_CLIENT : COLUMNS_WITHOUT_CLIENT
-      }`}
+      className={`relative flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-3 hover:bg-white/60 ${layout.row}`}
     >
       {/* Stretched link: the whole row opens the project; the client link stays on top. */}
       <Link
         href={href}
-        className="w-full text-small-strong text-green after:absolute after:inset-0 after:content-[''] hover:underline md:w-auto"
+        className={`w-full text-small-strong text-green after:absolute after:inset-0 after:content-[''] hover:underline ${layout.name}`}
       >
         {name}
       </Link>
@@ -47,13 +55,13 @@ export function ProjectRow({ href, name, dueDate, status, tags, client }: Projec
   );
 }
 
-/** Column titles above the rows; hidden on small screens, where rows stack. */
+/** Column titles above the rows; hidden while the rows wrap. */
 export function ProjectRowHeader({ showClient = true }: { showClient?: boolean }) {
   return (
     <div
       aria-hidden="true"
-      className={`hidden gap-4 px-4 py-2 text-caption text-secondary md:grid ${
-        showClient ? COLUMNS_WITH_CLIENT : COLUMNS_WITHOUT_CLIENT
+      className={`hidden gap-4 px-4 py-2 text-caption text-secondary ${
+        (showClient ? LAYOUT_WITH_CLIENT : LAYOUT_WITHOUT_CLIENT).row
       }`}
     >
       <span>Proyecto</span>

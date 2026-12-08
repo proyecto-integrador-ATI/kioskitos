@@ -56,10 +56,14 @@ export function TaskPostIt({
 }: TaskPostItProps) {
   const paper = overdue ? "overdue" : state;
   const sizeName = size === "large" ? "large" : "small";
-  // Stretched link: the name covers the whole note, while the badge stays clickable above it.
+  // Stretched link: the name's ::after covers the whole note. Nothing between the name and the
+  // <article> may be positioned or clip, or the overlay would stop at that box (it did when the
+  // text column was `relative overflow-hidden`). The badge stays clickable above it with z-10.
   const nameClass = `text-left text-green after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:outline-[#2563eb] ${
     size === "large" ? "text-special-header" : "text-small-strong"
   }`;
+  // Long names are clamped on their own text instead of clipping the whole column.
+  const nameText = <span className={`break-words ${size === "large" ? "line-clamp-3" : "line-clamp-2"}`}>{name}</span>;
 
   return (
     <div className="shrink-0" style={{ transform: `rotate(${TILTS[index % TILTS.length]}deg)` }}>
@@ -70,20 +74,21 @@ export function TaskPostIt({
           src={`/postit/${paper}-${sizeName}.svg`}
           alt=""
           fill
-          className="pointer-events-none select-none"
+          // Behind the text, which is no longer positioned (see nameClass).
+          className="pointer-events-none -z-10 select-none"
         />
-        <div className={`relative flex w-full flex-col overflow-hidden ${size === "large" ? "gap-2" : "gap-1"}`}>
-          <p className="flex items-center gap-1 text-caption-strong text-green">
+        <div className={`flex w-full min-w-0 flex-col ${size === "large" ? "gap-2" : "gap-1"}`}>
+          <p className="flex items-center gap-1 truncate text-caption-strong text-green">
             {overdue && <Icon name="alert" size={14} />}
             {due}
           </p>
           {onOpen ? (
             <button type="button" onClick={onOpen} aria-pressed={state === "selected"} className={nameClass}>
-              {name}
+              {nameText}
             </button>
           ) : (
             <Link href={href ?? "#"} className={nameClass}>
-              {name}
+              {nameText}
             </Link>
           )}
           <p className="line-clamp-2 text-caption text-secondary">{context}</p>

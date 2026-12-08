@@ -13,7 +13,7 @@ const STYLES: Record<ButtonStyle, string> = {
   secondary: "border border-line-strong bg-cream text-green hover:bg-white",
   ghost: "text-green hover:bg-selected",
   // Not in Figma: the ghost style in red, for destructive actions outside a confirmation.
-  danger: "text-red hover:bg-red/10",
+  danger: "text-red-strong hover:bg-red/10",
 };
 
 /** Classes of a Figma Button, for elements that cannot use the components below. */

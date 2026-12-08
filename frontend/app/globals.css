@@ -14,6 +14,13 @@
   --color-blue: #0084ef;
   --color-yellow: #fdd700;
   --color-light-green: #28d37f;
+  /*
+   * Darker variants for small text: the brand red and blue only reach ~3.7:1 on light
+   * backgrounds, below WCAG AA's 4.5:1, so text and badge fills use these instead.
+   */
+  --color-red-strong: #c8102e; /* 5.8:1 on cream, 5.9:1 on white */
+  --color-blue-strong: #0067bd; /* 5.6:1 on cream, 5.2:1 on ash */
+  --color-light-green-soft: #b8f0d3; /* green text on it reaches 5.3:1 */
   /* color/* */
   --color-secondary: #5b7369; /* color/text/secondary */
   --color-selected: #dcebe4; /* color/bg/selected */

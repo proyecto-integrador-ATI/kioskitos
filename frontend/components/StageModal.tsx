@@ -148,7 +148,7 @@ export function StageModal({ stage, unavailableStageNames, onSave, onClose }: St
 
   const fieldError = (name: keyof FormInput) =>
     errors[name] && (
-      <p id={field(`${name}-error`)} className="text-caption text-red">
+      <p id={field(`${name}-error`)} className="text-caption text-red-strong">
         {errors[name]?.message}
       </p>
     );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError } from "../services/apiError";
 import { formatLongDate } from "../services/dates";
 import { getProject, type Project, type ProjectStatus } from "../services/projects";
@@ -175,13 +175,60 @@ function TextBlock({ title, text }: { title: string; text: string | null }) {
 
 type TaskPanelProps = Omit<TaskDetailsProps, "titleAs" | "onClose"> & { onClose: () => void };
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+// Below md the panel is fixed over the whole page (see the classes of the aside).
+const PANEL_SIDE_BY_SIDE = "(min-width: 48rem)";
+
 /** Figma "TaskPanel": the task opens at the right while the list stays visible. */
 export function TaskPanel({ onClose, ...props }: TaskPanelProps) {
+  const panelRef = useRef<HTMLElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  // Move focus into the panel each time a task opens, so Escape reaches it and, on mobile, the
+  // focused post-it is not left hidden behind it. Remember who opened it to go back on close.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !panelRef.current?.contains(active)) openerRef.current = active;
+    panelRef.current?.focus();
+  }, [props.taskId]);
+
+  useEffect(
+    () => () => {
+      if (openerRef.current?.isConnected) openerRef.current.focus();
+    },
+    [],
+  );
+
+  function onKeyDown(e: KeyboardEvent<HTMLElement>) {
+    if (e.key === "Escape") {
+      onClose();
+      return;
+    }
+    // While the panel covers the page, Tab must not walk through the hidden controls behind it.
+    if (e.key !== "Tab" || window.matchMedia?.(PANEL_SIDE_BY_SIDE).matches) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
   return (
     <aside
+      ref={panelRef}
+      tabIndex={-1}
       aria-label="Detalle de la tarea"
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
-      className="fixed inset-y-0 right-0 z-40 w-full max-w-[400px] overflow-y-auto border-l border-line bg-cream p-6 shadow-xl md:sticky md:top-0 md:h-screen md:shrink-0 md:shadow-none"
+      onKeyDown={onKeyDown}
+      className="fixed inset-y-0 right-0 z-40 w-full max-w-[400px] overflow-y-auto border-l border-line bg-cream p-6 shadow-xl focus:outline-none md:sticky md:top-0 md:h-screen md:shrink-0 md:shadow-none"
     >
       {/* Remounted per task, so a previous task never shows while the next one loads. */}
       <TaskDetails key={props.taskId} onClose={onClose} {...props} />

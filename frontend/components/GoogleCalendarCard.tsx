@@ -102,7 +102,7 @@ function ConnectCalendar() {
       )}
 
       {status.kind === "error" && (
-        <div role="alert" className="flex flex-col gap-1 rounded-md border border-red bg-white px-3 py-2 text-small text-red">
+        <div role="alert" className="flex flex-col gap-1 rounded-md border border-red bg-white px-3 py-2 text-small text-red-strong">
           <p>{status.message}</p>
           {status.errorCode && (
             <p>

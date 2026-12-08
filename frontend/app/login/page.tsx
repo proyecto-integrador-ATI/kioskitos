@@ -133,7 +133,7 @@ export default function LoginPage() {
       <main className="flex min-h-screen flex-1 flex-col bg-cream text-green">
         <Awning />
 
-        <div className="flex flex-1 items-center justify-center gap-10 px-8 py-16 lg:justify-between lg:px-[120px]">
+        <div className="flex flex-1 items-center justify-center gap-10 px-8 py-16 xl:justify-between xl:px-[120px]">
           <section className="flex w-full max-w-[600px] flex-col items-start gap-7">
             <div className="motion-safe:animate-fade-up" style={{ animationDelay: `${TEXT_START}ms` }}>
               <Logo height={72} />
@@ -156,16 +156,17 @@ export default function LoginPage() {
               />
               <p className="text-caption">Al continuar, aceptás los Términos de uso y la Política de privacidad.</p>
               {error && (
-                <p role="alert" className="text-small text-red">
+                <p role="alert" className="text-small text-red-strong">
                   {error}
                 </p>
               )}
             </div>
           </section>
 
-          {/* Decorative preview of tasks as post-its; hidden where it does not fit next to the form. */}
+          {/* Decorative preview of tasks as post-its. Only from xl: at lg the 560 px preview plus
+              padding leaves the sign-in column narrower than the logo. */}
           <div
-            className="relative hidden h-[640px] w-[560px] shrink-0 rounded-[32px] bg-ash lg:block"
+            className="relative hidden h-[640px] w-[560px] shrink-0 rounded-[32px] bg-ash xl:block"
             aria-hidden="true"
           >
             {SAMPLE_NOTES.map((note, i) => (

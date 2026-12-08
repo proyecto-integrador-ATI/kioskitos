@@ -14,7 +14,9 @@ export function AppShell({ active, panel, children }: AppShellProps) {
   return (
     <div className="flex min-h-screen flex-1 flex-col bg-cream md:flex-row">
       <Sidebar active={active} />
-      <main className="flex min-w-0 flex-1 flex-col gap-8 px-6 py-8 md:px-12">{children}</main>
+      {/* @container: listings switch to columns by the width left for the content, which the
+          sidebar and the task panel shrink, not by the viewport. */}
+      <main className="@container flex min-w-0 flex-1 flex-col gap-8 px-6 py-8 md:px-12">{children}</main>
       {panel}
     </div>
   );

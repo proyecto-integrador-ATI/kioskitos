@@ -5,12 +5,14 @@ import { STATUS_LABELS, type ProjectStatus } from "../services/projects";
 const STATUSES = Object.keys(STATUS_LABELS) as ProjectStatus[];
 
 // Colors of each Figma "Status" variant: background, text and the chevron asset.
+// Planning, Blocked, InReview and Finished use darker/softer variants of the brand colors so the
+// 12 px label keeps a 4.5:1 contrast.
 const VARIANTS: Record<ProjectStatus, { className: string; chevron: string }> = {
-  Planning: { className: "bg-ash text-blue", chevron: "blue" },
+  Planning: { className: "bg-ash text-blue-strong", chevron: "blue" },
   InProgress: { className: "bg-yellow text-green", chevron: "green" },
-  Blocked: { className: "bg-red text-cream", chevron: "cream" },
-  InReview: { className: "bg-blue text-cream", chevron: "cream" },
-  Finished: { className: "bg-light-green text-green", chevron: "secondary" },
+  Blocked: { className: "bg-red-strong text-cream", chevron: "cream" },
+  InReview: { className: "bg-blue-strong text-cream", chevron: "cream" },
+  Finished: { className: "bg-light-green-soft text-green", chevron: "secondary" },
   Discarded: { className: "bg-ash text-secondary line-through", chevron: "secondary" },
 };
 

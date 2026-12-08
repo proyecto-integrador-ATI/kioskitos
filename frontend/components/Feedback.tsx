@@ -4,7 +4,7 @@ import { Button } from "./Button";
 /** Error message box (role="alert"). */
 export function Alert({ children }: { children: ReactNode }) {
   return (
-    <p role="alert" className="rounded-md border border-red bg-white px-3 py-2 text-small text-red">
+    <p role="alert" className="rounded-md border border-red bg-white px-3 py-2 text-small text-red-strong">
       {children}
     </p>
   );
@@ -32,7 +32,7 @@ export function Loading({ children = "Cargando…" }: { children?: ReactNode }) 
 export function LoadError({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div role="alert" className="flex flex-col items-start gap-3">
-      <p className="text-small text-red">{message}</p>
+      <p className="text-small text-red-strong">{message}</p>
       {onRetry && (
         <Button variant="secondary" onClick={onRetry}>
           Reintentar

@@ -1,7 +1,9 @@
 import Link from "next/link";
 
 // Columns of the Figma listing: Cliente, Rubro, Contacto, Email, Teléfono.
-const COLUMNS = "md:grid-cols-[minmax(0,1fr)_180px_180px_220px_120px]";
+// The fixed tracks need 700 px plus gaps and padding, so the grid only starts once the content
+// area (AppShell's @container) is 1024 px wide; below that the row wraps.
+const COLUMNS = "@5xl:grid-cols-[minmax(0,1fr)_180px_180px_220px_120px]";
 const EMPTY_VALUE = "—";
 
 type ClientRowProps = {
@@ -15,11 +17,11 @@ type ClientRowProps = {
 export function ClientRow({ href, name, industry, contact }: ClientRowProps) {
   return (
     <li
-      className={`relative flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-4 py-3 text-small hover:bg-white/60 md:grid md:gap-4 ${COLUMNS}`}
+      className={`relative flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-4 py-3 text-small hover:bg-white/60 @5xl:grid @5xl:gap-4 ${COLUMNS}`}
     >
       <Link
         href={href}
-        className="w-full text-small-strong text-green after:absolute after:inset-0 after:content-[''] hover:underline md:w-auto"
+        className="w-full text-small-strong text-green after:absolute after:inset-0 after:content-[''] hover:underline @5xl:w-auto"
       >
         {name}
       </Link>
@@ -31,10 +33,10 @@ export function ClientRow({ href, name, industry, contact }: ClientRowProps) {
   );
 }
 
-/** Column titles above the rows; hidden on small screens. */
+/** Column titles above the rows; hidden while the rows wrap. */
 export function ClientRowHeader() {
   return (
-    <div aria-hidden="true" className={`hidden gap-4 px-4 py-2 text-caption text-secondary md:grid ${COLUMNS}`}>
+    <div aria-hidden="true" className={`hidden gap-4 px-4 py-2 text-caption text-secondary @5xl:grid ${COLUMNS}`}>
       <span>Cliente</span>
       <span>Rubro</span>
       <span>Contacto</span>
