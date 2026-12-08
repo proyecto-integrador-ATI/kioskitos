@@ -135,4 +135,54 @@ public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory fac
                 .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
         }
     }
+
+    [RequiresDatabaseFact]
+    public async Task Remove_DeletesTaskAndTagLinksButKeepsTags()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "tasks-delete@example.com", "Db User");
+        var client = new Client(user.Id, "Acme", null, null);
+        client.AddContact("Ana", "ana@acme.com", "099123456");
+        var project = new Project(user.Id, client.Id, "App", null, null, null, false, null);
+        var web = new Tag(user.Id, "Web");
+        var task = new ProjectTask(project.Stages.Single().Id, "Wireframes", null, null, null, false, null);
+        task.AddTag(web);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(user);
+            db.Clients.Add(client);
+            db.Projects.Add(project);
+            db.Tasks.Add(task);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            using (var scope = factory.Services.CreateScope())
+            {
+                var repository = new ProjectTaskRepository(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+                var tracked = await repository.FindForUpdateAsync(user.Id, task.Id, CancellationToken.None);
+                Assert.NotNull(tracked);
+
+                repository.Remove(tracked);
+                await repository.SaveChangesAsync(CancellationToken.None);
+            }
+
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+                Assert.False(await db.Tasks.AnyAsync(t => t.Id == task.Id));
+                Assert.False(await db.TaskTags.AnyAsync(tt => tt.TaskId == task.Id));
+                Assert.True(await db.Tags.AnyAsync(t => t.Id == web.Id));
+            }
+        }
+        finally
+        {
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
+        }
+    }
 }

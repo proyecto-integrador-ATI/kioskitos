@@ -11,6 +11,7 @@ internal sealed class InMemoryProjectTaskRepository(InMemoryProjectRepository? p
     : IProjectTaskRepository
 {
     private readonly List<ProjectTask> _pending = [];
+    private readonly List<ProjectTask> _removed = [];
 
     public List<ProjectTask> Saved { get; } = [];
     public int SaveChangesCalls { get; private set; }
@@ -43,6 +44,8 @@ internal sealed class InMemoryProjectTaskRepository(InMemoryProjectRepository? p
             .Where(t => t.StageId == stageId && (status is null || t.Status == status))
             .ToList());
 
+    public void Remove(ProjectTask task) => _removed.Add(task);
+
     private IEnumerable<ProjectTask> OwnedBy(Guid userId) =>
         Saved.Where(t => ProjectOf(t)?.UserId == userId);
 
@@ -54,6 +57,8 @@ internal sealed class InMemoryProjectTaskRepository(InMemoryProjectRepository? p
         SaveChangesCalls++;
         Saved.AddRange(_pending);
         _pending.Clear();
+        Saved.RemoveAll(_removed.Contains);
+        _removed.Clear();
         return Task.CompletedTask;
     }
 
