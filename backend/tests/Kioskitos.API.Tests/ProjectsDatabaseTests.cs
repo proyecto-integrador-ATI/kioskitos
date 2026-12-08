@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Kioskitos.Application.Projects;
+using Kioskitos.Application.StageNames;
 using Kioskitos.Application.Tags;
 using Kioskitos.Domain.Entities;
 using Kioskitos.Infrastructure.Auth;
@@ -551,6 +552,68 @@ public sealed class ProjectsDatabaseTests(KioskitosWebApplicationFactory factory
             using var cleanupScope = factory.Services.CreateScope();
             await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
                 .Users.Where(u => u.Id == user.Id || u.Id == otherUser.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    [RequiresDatabaseFact]
+    public async Task UpdateStage_ReturnsStageAlreadyExists_WhenAConcurrentEditSavedTheSameTypeFirst()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "stages-race@example.com", "Db User");
+        var client = new Client(user.Id, "Acme", null, null);
+        client.AddContact("Ana", "ana@acme.com", "099123456");
+        var project = new Project(user.Id, client.Id, "App", null, null, null, true, null);
+        var design = project.AddStage(new StageName(user.Id, "Design"));
+        var development = project.AddStage(new StageName(user.Id, "Development"));
+        // Existing type that no stage uses yet, so both requests pass the service's check.
+        var testing = new StageName(user.Id, "Testing");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(user);
+            db.Clients.Add(client);
+            db.Projects.Add(project);
+            db.StageNames.Add(testing);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            // Request B loads the project and moves "Development" to "Testing", but has not saved yet.
+            using var scopeB = factory.Services.CreateScope();
+            var projectsB = scopeB.ServiceProvider.GetRequiredService<IProjectRepository>();
+            var stageNamesB = scopeB.ServiceProvider.GetRequiredService<IStageNameRepository>();
+            var projectB = await projectsB.GetForUpdateAsync(user.Id, project.Id, CancellationToken.None);
+            var testingB = Assert.Single(await stageNamesB.FindByNamesAsync(user.Id, ["Testing"], CancellationToken.None));
+            projectB!.UpdateStage(development.Id, testingB, new StageDetails());
+
+            // Meanwhile request A moves "Design" to "Testing" and saves first.
+            using (var scopeA = factory.Services.CreateScope())
+            {
+                var resultA = await scopeA.ServiceProvider.GetRequiredService<UpdateStageService>().UpdateAsync(
+                    user.Id, new UpdateStageCommand(project.Id, design.Id, new StageInput("Testing")), CancellationToken.None);
+                Assert.True(resultA.Succeeded);
+            }
+
+            // The unique (ProjectId, StageNameId) index rejects B's save, and the service's retry,
+            // which starts from a clean unit of work, now sees the stage A saved.
+            Assert.False(await projectsB.TrySaveChangesAsync(CancellationToken.None));
+            var retryB = await scopeB.ServiceProvider.GetRequiredService<UpdateStageService>().UpdateAsync(
+                user.Id, new UpdateStageCommand(project.Id, development.Id, new StageInput("Testing")), CancellationToken.None);
+            Assert.Equal(UpdateStageError.StageAlreadyExists, retryB.Error);
+
+            using var verifyScope = factory.Services.CreateScope();
+            var stored = await verifyScope.ServiceProvider.GetRequiredService<AppDbContext>().Stages.AsNoTracking()
+                .Where(s => s.ProjectId == project.Id)
+                .ToDictionaryAsync(s => s.Id, s => s.StageNameId);
+            Assert.Equal(testing.Id, stored[design.Id]);
+            Assert.Equal(development.StageNameId, stored[development.Id]);
+        }
+        finally
+        {
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
         }
     }
 
