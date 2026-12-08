@@ -60,6 +60,10 @@ public sealed class CalendarEventConfiguration : IEntityTypeConfiguration<Calend
             .HasConversion<string>()
             .HasMaxLength(EnumMaxLength);
 
+        // Postgres' xmin as the row version: a save over a newer version fails instead of overwriting it,
+        // e.g. a retry that failed after another one already synced the event.
+        builder.Property<uint>("Version").IsRowVersion();
+
         builder.Ignore(e => e.Link);
         builder.Ignore(e => e.RequestedGoogleEventId);
 

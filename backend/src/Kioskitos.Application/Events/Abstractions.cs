@@ -15,6 +15,12 @@ public interface ICalendarEventRepository
 
     /// <summary>Saves every pending change of the unit of work.</summary>
     Task SaveChangesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Like <see cref="SaveChangesAsync"/>, but saves nothing and returns false when another request
+    /// changed the event after it was read.
+    /// </summary>
+    Task<bool> TrySaveChangesAsync(CancellationToken ct);
 }
 
 public interface IEventLinkResolver

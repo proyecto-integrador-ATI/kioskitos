@@ -25,6 +25,13 @@ internal sealed class InMemoryCalendarEventRepository : ICalendarEventRepository
     public Task<CalendarEvent?> FindForUpdateAsync(Guid userId, Guid eventId, CancellationToken ct) =>
         GetByIdAsync(userId, eventId, ct);
 
+    // Conflicts between concurrent requests are covered by the database tests.
+    public async Task<bool> TrySaveChangesAsync(CancellationToken ct)
+    {
+        await SaveChangesAsync(ct);
+        return true;
+    }
+
     public Task SaveChangesAsync(CancellationToken ct)
     {
         SaveChangesCalls++;

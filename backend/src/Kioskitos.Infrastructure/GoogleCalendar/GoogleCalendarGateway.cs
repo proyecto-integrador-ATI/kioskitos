@@ -70,10 +70,13 @@ public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options)
 
             return GoogleEventInsertResult.Created(created.Id);
         }
-        catch (TokenResponseException)
+        catch (TokenResponseException ex)
         {
-            // The access token is refreshed on demand: invalid_grant means the refresh token was revoked or expired.
-            return GoogleEventInsertResult.Failed(GoogleEventInsertStatus.AuthorizationRevoked);
+            // The access token is refreshed on demand: only invalid_grant means the refresh token was
+            // revoked or expired. Other token errors (e.g. a Google outage) are temporary.
+            return GoogleEventInsertResult.Failed(ex.Error?.Error == "invalid_grant"
+                ? GoogleEventInsertStatus.AuthorizationRevoked
+                : GoogleEventInsertStatus.Unavailable);
         }
         catch (GoogleApiException ex)
         {

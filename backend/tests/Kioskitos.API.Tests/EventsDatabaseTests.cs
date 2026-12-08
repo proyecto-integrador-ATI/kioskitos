@@ -1,3 +1,5 @@
+using Kioskitos.Application.Events;
+using Kioskitos.Application.GoogleCalendar;
 using Kioskitos.Domain.Entities;
 using Kioskitos.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -80,6 +82,69 @@ public sealed class EventsDatabaseTests(KioskitosWebApplicationFactory factory)
             await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
                 .Users.Where(u => u.Id == user.Id || u.Id == otherUser.Id).ExecuteDeleteAsync();
         }
+    }
+
+    [RequiresDatabaseFact]
+    public async Task Sync_WhenAnotherRetrySyncedFirst_DoesNotOverwriteIt()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "events-sync@example.com", "Db User");
+        var calendarEvent = new CalendarEvent(user.Id, "Entrega", null, Start, Start.AddHours(1), false, null);
+        calendarEvent.MarkPending(EventSyncError.NotConnected);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(user);
+            db.Events.Add(calendarEvent);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var ct = CancellationToken.None;
+            var connections = new InMemoryConnectionRepository();
+            connections.Connect(user.Id);
+
+            SyncEventService Service(IServiceScope scope, IGoogleCalendarEventGateway google)
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                return new(new CalendarEventRepository(db), new EventLinkResolver(db),
+                    new GoogleEventSynchronizer(connections, new PrefixTokenProtector(), google));
+            }
+
+            using var firstScope = factory.Services.CreateScope();
+            using var secondScope = factory.Services.CreateScope();
+
+            // The first retry fails, but only after a second one synced the event.
+            var slowGoogle = new CallbackGateway(async () =>
+            {
+                await Service(secondScope, new FakeGoogleCalendarEventGateway()).SyncAsync(user.Id, calendarEvent.Id, ct);
+                return GoogleEventInsertResult.Failed(GoogleEventInsertStatus.Unavailable);
+            });
+
+            var result = await Service(firstScope, slowGoogle).SyncAsync(user.Id, calendarEvent.Id, ct);
+
+            Assert.Equal(EventSyncStatus.Synced, result.Event!.SyncStatus);
+            Assert.Null(result.Event.SyncError);
+
+            using var checkScope = factory.Services.CreateScope();
+            var stored = await new CalendarEventRepository(checkScope.ServiceProvider.GetRequiredService<AppDbContext>())
+                .GetByIdAsync(user.Id, calendarEvent.Id, ct);
+            Assert.Equal(EventSyncStatus.Synced, stored!.SyncStatus);
+            Assert.Null(stored.SyncError);
+        }
+        finally
+        {
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    private sealed class CallbackGateway(Func<Task<GoogleEventInsertResult>> insert) : IGoogleCalendarEventGateway
+    {
+        public Task<GoogleEventInsertResult> InsertEventAsync(string refreshToken, GoogleEventData data, CancellationToken ct) =>
+            insert();
     }
 
     [RequiresDatabaseFact]

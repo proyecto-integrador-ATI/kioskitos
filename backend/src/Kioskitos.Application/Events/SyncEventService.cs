@@ -42,7 +42,15 @@ public sealed class SyncEventService(
         }
 
         await synchronizer.SyncAsync(calendarEvent, linkName, ct);
-        await events.SaveChangesAsync(ct);
+
+        // A concurrent retry saved first (it may have synced the event): return what it stored.
+        if (!await events.TrySaveChangesAsync(ct))
+        {
+            var current = await events.GetByIdAsync(userId, eventId, ct);
+            return current is null
+                ? SyncEventResult.Failure(SyncEventError.EventNotFound)
+                : SyncEventResult.Success(current.ToDto(linkName));
+        }
 
         return SyncEventResult.Success(calendarEvent.ToDto(linkName));
     }
