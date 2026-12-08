@@ -12,6 +12,7 @@ import { TaskPanel } from "../../../../../components/TaskPanel";
 import { TasksSection } from "../../../../../components/TasksSection";
 import { ApiError } from "../../../../../services/apiError";
 import { getToken } from "../../../../../services/auth";
+import { takeNotice } from "../../../../../services/notice";
 import { getProject, stageDetails, type Project, type Stage } from "../../../../../services/projects";
 
 type State =
@@ -54,6 +55,8 @@ function StageDetail() {
             ? { kind: "loaded", project, stage }
             : { kind: "error", message: "La etapa no existe." },
         );
+        // Left by the task page after deleting a task; null on any other visit.
+        setNotice(takeNotice());
       })
       .catch((e) => {
         if (!current) return;
@@ -92,6 +95,11 @@ function StageDetail() {
             taskId={openTaskId}
             context={`${project.name} · ${stage.name}`}
             onClose={() => setOpenTaskId(null)}
+            onDeleted={(task) => {
+              setOpenTaskId(null);
+              setNotice(`Eliminamos la tarea «${task.name}».`);
+              setReloadKey((k) => k + 1);
+            }}
             onStatusChanged={() => setReloadKey((k) => k + 1)}
           />
         )

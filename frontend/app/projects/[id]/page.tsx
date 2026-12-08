@@ -180,6 +180,11 @@ function ProjectDetail() {
             taskId={openTaskId}
             context={[clientName, project.name].filter(Boolean).join(" · ")}
             onClose={() => setOpenTaskId(null)}
+            onDeleted={(task) => {
+              setOpenTaskId(null);
+              setNotice(`Eliminamos la tarea «${task.name}».`);
+              setReloadKey((k) => k + 1);
+            }}
             onStatusChanged={() => setReloadKey((k) => k + 1)}
           />
         )

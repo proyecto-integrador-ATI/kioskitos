@@ -152,6 +152,10 @@ export default function HomePage() {
             taskId={openTask.taskId}
             context={openTask.context}
             onClose={() => setOpenTask(null)}
+            onDeleted={() => {
+              setOpenTask(null);
+              setReloadKey((k) => k + 1);
+            }}
             onStatusChanged={() => setReloadKey((k) => k + 1)}
           />
         )

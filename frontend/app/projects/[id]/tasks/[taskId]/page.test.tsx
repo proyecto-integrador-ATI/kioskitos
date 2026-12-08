@@ -1,8 +1,9 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../../../../../services/apiError";
-import { setNotice } from "../../../../../services/notice";
+import { setNotice, takeNotice } from "../../../../../services/notice";
 import TaskPage from "./page";
 
 const replace = vi.fn();
@@ -97,6 +98,34 @@ describe("TaskPage", () => {
       "/projects/p1/tasks/t1/edit",
     );
     expect(screen.getByRole("status")).toHaveTextContent('Guardamos los cambios de la tarea "Wireframes".');
+  });
+
+  it("deletes the task and goes back to its stage with a notice", async () => {
+    answer(() => Promise.resolve(TASK));
+    render(<TaskPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Eliminar tarea" }));
+    apiFetch.mockResolvedValueOnce(undefined);
+    await userEvent.click(screen.getByRole("button", { name: "Sí, eliminar" }));
+
+    expect(apiFetch).toHaveBeenLastCalledWith(
+      "/api/projects/p1/tasks/t1",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    expect(replace).toHaveBeenCalledWith("/projects/p1/stages/s1");
+    expect(takeNotice()).toBe("Eliminamos la tarea «Wireframes».");
+  });
+
+  it("goes back to the project after deleting a task without stage", async () => {
+    answer(() => Promise.resolve({ ...TASK, stageId: null }));
+    render(<TaskPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Eliminar tarea" }));
+    apiFetch.mockResolvedValueOnce(undefined);
+    await userEvent.click(screen.getByRole("button", { name: "Sí, eliminar" }));
+
+    expect(replace).toHaveBeenCalledWith("/projects/p1");
+    takeNotice();
   });
 
   it("links back to the project when the task has no stage", async () => {

@@ -1,11 +1,14 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../services/apiError";
+import { setNotice } from "../services/notice";
 import { formatLongDate } from "../services/dates";
 import { getProject, type Project, type ProjectStatus } from "../services/projects";
 import { changeTaskStatus, formatHours, getTask, type ProjectTask } from "../services/tasks";
 import { ButtonLink } from "./Button";
+import { DeleteTaskButton } from "./DeleteTaskButton";
 import { Alert, LoadError, Loading } from "./Feedback";
 import { Icon } from "./Icon";
 import { StatusBadge } from "./StatusBadge";
@@ -31,6 +34,8 @@ type TaskDetailsProps = {
   notice?: ReactNode;
   /** Called once the task is loaded, e.g. to read that notice or build a breadcrumb. */
   onLoaded?: (project: Project, task: ProjectTask) => void;
+  /** Called after deleting the task. Without it, goes back to its stage or project with a notice. */
+  onDeleted?: (task: ProjectTask) => void;
 };
 
 /** Detail of a task: data, description, comments and actions (content of the Figma "TaskPanel"). */
@@ -43,7 +48,9 @@ export function TaskDetails({
   titleAs: Title = "h2",
   notice,
   onLoaded,
+  onDeleted,
 }: TaskDetailsProps) {
+  const router = useRouter();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [savingStatus, setSavingStatus] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -116,6 +123,16 @@ export function TaskDetails({
   const { project, task } = state;
   const stage = project.stages.find((s) => s.id === task.stageId);
 
+  function handleDeleted() {
+    if (onDeleted) {
+      onDeleted(task);
+      return;
+    }
+    setNotice(`Eliminamos la tarea «${task.name}».`);
+    // replace, so going back does not return to the deleted task.
+    router.replace(stage ? `/projects/${project.id}/stages/${stage.id}` : `/projects/${project.id}`);
+  }
+
   return (
     <div className="flex flex-col gap-6">
       {header(context ?? project.name)}
@@ -150,6 +167,7 @@ export function TaskDetails({
         <ButtonLink variant="secondary" href={`/projects/${project.id}/tasks/${task.id}/edit`}>
           Editar tarea
         </ButtonLink>
+        <DeleteTaskButton projectId={project.id} taskId={task.id} taskName={task.name} onDeleted={handleDeleted} />
       </div>
     </div>
   );
@@ -184,7 +202,7 @@ export function TaskPanel({ onClose, ...props }: TaskPanelProps) {
       className="fixed inset-y-0 right-0 z-40 w-full max-w-[400px] overflow-y-auto border-l border-line bg-cream p-6 shadow-xl md:sticky md:top-0 md:h-screen md:shrink-0 md:shadow-none"
     >
       {/* Remounted per task, so a previous task never shows while the next one loads. */}
-      <TaskDetails key={props.taskId} onClose={onClose} {...props} />
+      <TaskDetails key={props.taskId} onClose={onClose} onDeleted={() => onClose()} {...props} />
     </aside>
   );
 }
