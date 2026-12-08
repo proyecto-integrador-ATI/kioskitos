@@ -24,6 +24,9 @@ public interface IProjectTaskRepository
     Task<IReadOnlyList<ProjectTask>> ListByStageAsync(
         Guid userId, Guid stageId, ProjectStatus? status, CancellationToken ct);
 
+    /// <summary>Marks a tracked task for deletion. Its tag links go with it on the next SaveChanges.</summary>
+    void Remove(ProjectTask task);
+
     /// <summary>Saves every pending change of the unit of work (the task and its new tags).</summary>
     Task SaveChangesAsync(CancellationToken ct);
 

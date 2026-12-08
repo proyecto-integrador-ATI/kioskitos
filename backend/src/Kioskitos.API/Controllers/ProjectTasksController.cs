@@ -12,7 +12,8 @@ namespace Kioskitos.API.Controllers;
 public sealed class ProjectTasksController(
     CreateProjectTaskService createService,
     ProjectTaskQueryService queryService,
-    UpdateProjectTaskService updateService) : ControllerBase
+    UpdateProjectTaskService updateService,
+    DeleteProjectTaskService deleteService) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<ProjectTaskSummaryDto>>> List(
@@ -132,6 +133,25 @@ public sealed class ProjectTasksController(
 
         var result = await updateService.ChangeStatusAsync(userId, projectId, taskId, request.Status!.Value, ct);
         return UpdateResponse(result);
+    }
+
+    [HttpDelete("{taskId:guid}")]
+    public async Task<IActionResult> Delete(Guid projectId, Guid taskId, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await deleteService.DeleteAsync(userId, projectId, taskId, ct);
+
+        return result.Succeeded
+            ? NoContent()
+            : NotFound(TaskProblem(
+                StatusCodes.Status404NotFound,
+                "task_not_found",
+                "The task does not exist.",
+                "Could not delete the task"));
     }
 
     private ActionResult<ProjectTaskDto> UpdateResponse(UpdateProjectTaskResult result)
