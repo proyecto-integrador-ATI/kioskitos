@@ -3,7 +3,20 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./api", () => ({ apiFetch: vi.fn() }));
 
 import { ApiError } from "./apiError";
-import { createEventErrorMessage, formatEventDates, toEventDates } from "./events";
+import { createEventErrorMessage, formatEventDates, linkHref, toEventDates } from "./events";
+
+describe("linkHref", () => {
+  it("builds the page of each kind of link", () => {
+    expect(linkHref({ type: "Client", id: "c1", projectId: null })).toBe("/clients/c1");
+    expect(linkHref({ type: "Project", id: "p1", projectId: "p1" })).toBe("/projects/p1");
+    expect(linkHref({ type: "Stage", id: "s1", projectId: "p1" })).toBe("/projects/p1/stages/s1");
+    expect(linkHref({ type: "Task", id: "t1", projectId: "p1" })).toBe("/projects/p1/tasks/t1");
+  });
+
+  it("has no page for a stage or task whose project is unknown", () => {
+    expect(linkHref({ type: "Task", id: "t1", projectId: null })).toBeNull();
+  });
+});
 
 describe("toEventDates", () => {
   it("sends all-day events as UTC midnights with an exclusive end", () => {

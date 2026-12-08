@@ -9,6 +9,7 @@ describe("Sidebar", () => {
 
     const nav = within(screen.getByRole("navigation", { name: "Navegación principal" }));
     expect(nav.getByRole("link", { name: "Hoy" })).toHaveAttribute("href", "/home");
+    expect(nav.getByRole("link", { name: "Planificación" })).toHaveAttribute("href", "/planning");
     expect(nav.getByRole("link", { name: "Proyectos" })).toHaveAttribute("href", "/projects");
     expect(nav.getByRole("link", { name: "Clientes" })).toHaveAttribute("href", "/clients");
     expect(nav.getByRole("link", { name: "Mi cuenta" })).toHaveAttribute("href", "/profile");

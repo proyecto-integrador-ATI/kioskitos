@@ -75,16 +75,18 @@ type Handlers = {
   post?: () => Promise<unknown>;
   put?: (body: Record<string, unknown>) => Promise<unknown>;
   tasks?: unknown[];
+  events?: unknown[];
 };
 
 /**
  * Answers by URL: the project, its client, its tasks, a task detail and the stage names.
  * Every POST goes to `post` and every PUT to `put`.
  */
-function mockApi(project: object, { post = () => new Promise(() => {}), put, tasks = [] }: Handlers = {}) {
+function mockApi(project: object, { post = () => new Promise(() => {}), put, tasks = [], events = [] }: Handlers = {}) {
   apiFetch.mockImplementation((url: string, init?: RequestInit) => {
     if (init?.method === "POST") return post();
     if (init?.method === "PUT") return put ? put(JSON.parse(String(init.body))) : new Promise(() => {});
+    if (url.startsWith("/api/events")) return Promise.resolve(events);
     if (url === "/api/stage-names") return Promise.resolve([{ id: "n1", name: "Diseño" }]);
     if (url === "/api/clients/c1") return Promise.resolve({ id: "c1", name: "Acme", contacts: [] });
     if (url.startsWith("/api/projects/p1/tasks/")) return Promise.resolve({ ...TASK, description: null, comments: null });
@@ -147,6 +149,35 @@ describe("ProjectPage", () => {
     expect(screen.getByText("Corporate site")).toBeInTheDocument();
     const tags = within(screen.getByRole("list", { name: "Etiquetas" }));
     expect(tags.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Branding", "Web"]);
+  });
+
+  it("shows the events of the project, its stages and tasks in the Eventos tab", async () => {
+    mockApi(PROJECT, {
+      events: [
+        {
+          id: "e1",
+          title: "Entrega de wireframes",
+          description: null,
+          startsAt: "2026-12-22T00:00:00Z",
+          endsAt: "2026-12-23T00:00:00Z",
+          isAllDay: true,
+          isDone: false,
+          link: { type: "Task", id: "t1", name: "Wireframes", projectId: "p1" },
+          syncStatus: "Synced",
+          syncError: null,
+          googleEventId: "g1",
+          createdAt: "2026-12-07T12:00:00Z",
+          updatedAt: "2026-12-07T12:00:00Z",
+        },
+      ],
+    });
+
+    render(<ProjectPage />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Eventos" }));
+
+    const card = await screen.findByRole("article", { name: "Entrega de wireframes" });
+    expect(within(card).getByRole("link", { name: "Wireframes" })).toHaveAttribute("href", "/projects/p1/tasks/t1");
+    expect(apiFetch).toHaveBeenCalledWith("/api/events?linkType=Project&linkId=p1", expect.anything());
   });
 
   it("changes the project status from the badge", async () => {

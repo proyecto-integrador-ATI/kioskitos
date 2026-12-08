@@ -49,10 +49,30 @@ const TASK = {
   tags: [{ id: "g1", name: "Web" }],
 };
 
-// The page loads the project and the task in parallel, so answer by path.
+const EVENT = {
+  id: "e1",
+  title: "Revisión con el cliente",
+  description: null,
+  startsAt: "2027-02-25T00:00:00Z",
+  endsAt: "2027-02-26T00:00:00Z",
+  isAllDay: true,
+  isDone: false,
+  link: { type: "Task", id: "t1", name: "Wireframes", projectId: "p1" },
+  syncStatus: "Pending",
+  syncError: "NotConnected",
+  googleEventId: null,
+  createdAt: "2026-12-07T12:00:00Z",
+  updatedAt: "2026-12-07T12:00:00Z",
+};
+
+// The page loads the project, the task and its events in parallel, so answer by path.
 const answer = (task: () => Promise<unknown>) =>
   apiFetch.mockImplementation((path: string) =>
-    path.includes("/tasks/") ? task() : Promise.resolve(PROJECT),
+    path.startsWith("/api/events")
+      ? Promise.resolve([EVENT])
+      : path.includes("/tasks/")
+        ? task()
+        : Promise.resolve(PROJECT),
   );
 
 describe("TaskPage", () => {
@@ -86,6 +106,17 @@ describe("TaskPage", () => {
     expect(apiFetch).toHaveBeenCalledWith("/api/projects/p1/tasks/t1", expect.anything());
   });
 
+  it("shows the events of the task", async () => {
+    answer(() => Promise.resolve(TASK));
+
+    render(<TaskPage />);
+
+    const card = await screen.findByRole("article", { name: "Revisión con el cliente" });
+    expect(within(card).getByRole("link", { name: "Revisión con el cliente" })).toHaveAttribute("href", "/events/e1");
+    expect(within(card).getByText("Pendiente de sincronizar")).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith("/api/events?linkType=Task&linkId=t1", expect.anything());
+  });
+
   it("offers to edit the task and shows the notice left by the edit page", async () => {
     answer(() => Promise.resolve(TASK));
     setNotice('Guardamos los cambios de la tarea "Wireframes".');
@@ -96,7 +127,7 @@ describe("TaskPage", () => {
       "href",
       "/projects/p1/tasks/t1/edit",
     );
-    expect(screen.getByRole("status")).toHaveTextContent('Guardamos los cambios de la tarea "Wireframes".');
+    expect(screen.getByText('Guardamos los cambios de la tarea "Wireframes".')).toHaveRole("status");
   });
 
   it("links back to the project when the task has no stage", async () => {

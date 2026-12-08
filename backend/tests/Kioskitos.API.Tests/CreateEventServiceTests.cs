@@ -52,7 +52,7 @@ public sealed class CreateEventServiceTests
 
         var dto = result.Event!;
         Assert.Equal("Entrega", dto.Title);
-        Assert.Equal(new EventLinkDto(EventLinkType.Project, link.Id, "Website"), dto.Link);
+        Assert.Equal(new EventLinkDto(EventLinkType.Project, link.Id, "Website", null), dto.Link);
         Assert.Equal(EventSyncStatus.Synced, dto.SyncStatus);
         Assert.Null(dto.SyncError);
     }

@@ -27,6 +27,7 @@ public sealed class EventsEndpointTests(KioskitosWebApplicationFactory factory)
     {
         { "POST", "/api/events" },
         { "GET", $"/api/events/{Guid.NewGuid()}" },
+        { "GET", "/api/events" },
         { "POST", $"/api/events/{Guid.NewGuid()}/sync" }
     };
 
@@ -169,6 +170,47 @@ public sealed class EventsEndpointTests(KioskitosWebApplicationFactory factory)
 
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/events/{foreign.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/events/{foreign.Id}/sync", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task List_FromDate_ReturnsUpcomingEventsWithLinkProject()
+    {
+        var projectId = Guid.NewGuid();
+        var link = _links.Add(_user.Id, EventLinkType.Task, "Wireframes", projectId);
+        var start = new DateTime(2026, 12, 22, 13, 0, 0, DateTimeKind.Utc);
+        _events.Saved.Add(new CalendarEvent(_user.Id, "Past", null, start.AddDays(-30), start.AddDays(-30).AddHours(1), false, null));
+        _events.Saved.Add(new CalendarEvent(_user.Id, "Entrega", null, start, start.AddHours(1), false, link));
+
+        var json = await CreateClient(_user).GetFromJsonAsync<JsonElement>("/api/events?from=2026-12-10T03:00:00Z");
+
+        var calendarEvent = Assert.Single(json.EnumerateArray());
+        Assert.Equal("Entrega", calendarEvent.GetProperty("title").GetString());
+        Assert.Equal("Task", calendarEvent.GetProperty("link").GetProperty("type").GetString());
+        Assert.Equal(projectId, calendarEvent.GetProperty("link").GetProperty("projectId").GetGuid());
+    }
+
+    [Fact]
+    public async Task List_ByAnotherUsersEntity_ReturnsNotFound()
+    {
+        var foreign = _links.Add(_otherUser.Id, EventLinkType.Client, "Foreign");
+
+        var response = await CreateClient(_user).GetAsync($"/api/events?linkType=Client&linkId={foreign.Id}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("link_not_found", await ErrorCodeAsync(response));
+    }
+
+    [Theory]
+    [InlineData("linkType=Project")]
+    [InlineData("linkId=6f1c1f8e-0000-4000-8000-000000000000")]
+    [InlineData("from=2026-12-10T00:00:00Z&to=2026-12-01T00:00:00Z")]
+    [InlineData("limit=0")]
+    public async Task List_WithInvalidFilters_ReturnsBadRequest(string query)
+    {
+        var response = await CreateClient(_user).GetAsync($"/api/events?{query}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("invalid_query", await ErrorCodeAsync(response));
     }
 
     private static async Task<string?> ErrorCodeAsync(HttpResponseMessage response) =>

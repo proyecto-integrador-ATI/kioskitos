@@ -19,15 +19,22 @@ type NewEventModalProps = {
   /** Date to start from, e.g. the due date of the linked entity ("YYYY-MM-DD"). */
   suggestedDate?: string | null;
   onClose: () => void;
+  /** Called with the event once it is created, and again when a retry changes its sync status. */
+  onSaved?: (event: CalendarEvent) => void;
 };
 
 /**
  * Creates an event without leaving the page. After saving it shows the result in place: whether
  * it is in Google Calendar or pending, with the retry.
  */
-export function NewEventModal({ link, suggestedDate, onClose }: NewEventModalProps) {
+export function NewEventModal({ link, suggestedDate, onClose, onSaved }: NewEventModalProps) {
   const [created, setCreated] = useState<CalendarEvent | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  function saved(event: CalendarEvent) {
+    setCreated(event);
+    onSaved?.(event);
+  }
 
   if (created) {
     return (
@@ -36,7 +43,7 @@ export function NewEventModal({ link, suggestedDate, onClose }: NewEventModalPro
           <p className="text-small text-green">
             <span className="text-small-strong">{created.title}</span> · {formatEventDates(created)}
           </p>
-          <EventSyncPanel event={created} onSynced={setCreated} />
+          <EventSyncPanel event={created} onSynced={saved} />
         </div>
         <ModalActions>
           <ButtonLink variant="ghost" href={`/events/${created.id}`}>
@@ -53,7 +60,7 @@ export function NewEventModal({ link, suggestedDate, onClose }: NewEventModalPro
   async function save(input: CreateEventInput) {
     setSubmitting(true);
     try {
-      setCreated(await createEvent(input));
+      saved(await createEvent(input));
       return null;
     } catch (err) {
       return createEventErrorMessage(err);
