@@ -12,6 +12,7 @@ import { StageModal } from "../../../../../components/StageModal";
 import { StatusBadge } from "../../../../../components/StatusBadge";
 import { TaskPanel } from "../../../../../components/TaskPanel";
 import { TasksSection } from "../../../../../components/TasksSection";
+import { ScheduleEventButton } from "../../../../../components/ScheduleEventButton";
 import { ApiError } from "../../../../../services/apiError";
 import { getToken } from "../../../../../services/auth";
 import {
@@ -185,6 +186,7 @@ function StageDetail() {
             <Button variant="secondary" onClick={() => setEditing(true)}>
               Editar etapa
             </Button>
+            <ScheduleEventButton link={{ type: "Stage", id: stage.id, projectId: project.id }} dueDate={stage.dueDate} />
             <Button icon="plus" onClick={() => setCreating(true)}>
               Nueva tarea
             </Button>

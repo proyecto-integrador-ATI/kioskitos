@@ -8,6 +8,7 @@ import { ClientProjectsList } from "../../../components/ClientProjectsList";
 import { DeleteClientButton } from "../../../components/DeleteClientButton";
 import { Alert, LoadError, Loading } from "../../../components/Feedback";
 import { PageHeader, SectionTitle } from "../../../components/PageHeader";
+import { ScheduleEventButton } from "../../../components/ScheduleEventButton";
 import { ApiError } from "../../../services/apiError";
 import { getToken } from "../../../services/auth";
 import { getClient, type Client } from "../../../services/clients";
@@ -82,6 +83,7 @@ function ClientInfo({ client }: { client: Client }) {
             <ButtonLink variant="secondary" href={`/clients/${client.id}/edit`}>
               Editar
             </ButtonLink>
+            <ScheduleEventButton link={{ type: "Client", id: client.id }} />
             <ButtonLink icon="plus" href={`/clients/${client.id}/projects/new`}>
               Nuevo proyecto
             </ButtonLink>

@@ -1,0 +1,107 @@
+using Kioskitos.API.Contracts;
+using Kioskitos.Application.Events;
+using Kioskitos.Domain.Entities;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Kioskitos.API.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/events")]
+public sealed class EventsController(
+    CreateEventService createService,
+    EventQueryService queryService,
+    SyncEventService syncService) : ControllerBase
+{
+    [HttpGet("{eventId:guid}")]
+    public async Task<ActionResult<EventDto>> GetById(Guid eventId, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var calendarEvent = await queryService.GetByIdAsync(userId, eventId, ct);
+        return calendarEvent is null ? NotFound() : Ok(calendarEvent);
+    }
+
+    /// <summary>
+    /// Creates the event and tries to create it in Google Calendar. When Google cannot be used the
+    /// event is still created (201) with SyncStatus "Pending" and the reason in SyncError.
+    /// </summary>
+    [HttpPost]
+    public async Task<ActionResult<EventDto>> Create(CreateEventRequest request, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var command = new CreateEventCommand(
+            request.Title,
+            request.Description,
+            request.StartsAt!.Value,
+            request.EndsAt,
+            request.IsAllDay,
+            request.Link is { } link ? new EventLink(link.Type!.Value, link.Id!.Value) : null);
+
+        var result = await createService.CreateAsync(userId, command, ct);
+
+        if (result.Succeeded)
+        {
+            return CreatedAtAction(nameof(GetById), new { eventId = result.Event!.Id }, result.Event);
+        }
+
+        return result.Error switch
+        {
+            CreateEventError.LinkNotFound => NotFound(EventProblem(
+                StatusCodes.Status404NotFound,
+                "link_not_found",
+                "The linked client, project, stage or task does not exist.")),
+            CreateEventError.InvalidDates => BadRequest(EventProblem(
+                StatusCodes.Status400BadRequest,
+                "invalid_dates",
+                "The event must end after it starts. All-day events take dates at 00:00 UTC.")),
+            _ => BadRequest(EventProblem(
+                StatusCodes.Status400BadRequest,
+                "invalid_data",
+                "The event data is invalid. Check the title, the description and the link."))
+        };
+    }
+
+    /// <summary>Retries creating a pending event in Google Calendar. Returns the event with its new sync status.</summary>
+    [HttpPost("{eventId:guid}/sync")]
+    public async Task<ActionResult<EventDto>> Sync(Guid eventId, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await syncService.SyncAsync(userId, eventId, ct);
+
+        return result.Succeeded
+            ? Ok(result.Event)
+            : NotFound(EventProblem(
+                StatusCodes.Status404NotFound,
+                "event_not_found",
+                "The event does not exist.",
+                "Could not sync the event"));
+    }
+
+    private ProblemDetails EventProblem(
+        int status, string errorCode, string detail, string title = "Could not create the event")
+    {
+        var problem = new ProblemDetails
+        {
+            Status = status,
+            Title = title,
+            Detail = detail,
+            Instance = HttpContext.Request.Path
+        };
+        problem.Extensions["errorCode"] = errorCode;
+
+        return problem;
+    }
+}

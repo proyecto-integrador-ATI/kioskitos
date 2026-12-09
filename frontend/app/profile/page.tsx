@@ -11,6 +11,7 @@ import { Alert, Loading, Notice } from "../../components/Feedback";
 import { Field as FormField, TextInput } from "../../components/Field";
 import { GoogleCalendarCard } from "../../components/GoogleCalendarCard";
 import { PageHeader, SectionTitle } from "../../components/PageHeader";
+import { ScheduleEventButton } from "../../components/ScheduleEventButton";
 import { ApiError } from "../../services/apiError";
 import { clearToken, getToken } from "../../services/auth";
 import { getMyProfile, updateMyProfile, type UserProfile } from "../../services/users";
@@ -210,7 +211,13 @@ export default function ProfilePage() {
       </section>
 
       <section aria-labelledby="integrations-title" className="flex flex-col gap-4">
-        <SectionTitle id="integrations-title">Integraciones</SectionTitle>
+        <SectionTitle
+          id="integrations-title"
+          // Until the events views exist, the agenda's entry point lives next to the Google Calendar connection.
+          action={<ScheduleEventButton />}
+        >
+          Integraciones
+        </SectionTitle>
         <GoogleCalendarCard />
       </section>
     </AppShell>

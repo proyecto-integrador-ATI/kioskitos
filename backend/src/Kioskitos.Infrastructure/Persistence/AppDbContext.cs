@@ -23,6 +23,8 @@ public sealed class AppDbContext(
     public DbSet<ProjectTask> Tasks => Set<ProjectTask>();
     public DbSet<ProjectTaskTag> TaskTags => Set<ProjectTaskTag>();
 
+    public DbSet<CalendarEvent> Events => Set<CalendarEvent>();
+
     // Data Protection keys: they must be persisted to be able to decrypt the refresh tokens.
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
