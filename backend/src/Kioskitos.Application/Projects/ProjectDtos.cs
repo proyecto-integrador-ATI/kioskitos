@@ -13,12 +13,22 @@ public sealed record ProjectDto(
     ProjectStatus Status,
     bool HasStages,
     DateTime CreatedAt,
+    DateTime? UpdatedAt,
     DateOnly? DueDate,
     IReadOnlyList<TagDto> Tags,
     IReadOnlyList<StageDto> Stages);
 
 /// <summary>Named stage of a project. The generic stage is never exposed.</summary>
-public sealed record StageDto(Guid Id, string Name, ProjectStatus Status);
+public sealed record StageDto(
+    Guid Id,
+    string Name,
+    int Position,
+    string? Description,
+    ProjectStatus Status,
+    decimal? EstimatedHours,
+    DateOnly? DueDate,
+    bool HasDeliverable,
+    int TaskCount);
 
 public sealed record ProjectSummaryDto(
     Guid Id,
@@ -41,7 +51,11 @@ public sealed record ProjectListItemDto(
 
 internal static class ProjectMappings
 {
-    public static ProjectDto ToDto(this Project project) => new(
+    /// <summary>
+    /// Maps the project detail. <paramref name="taskCounts"/> holds the number of tasks per stage id;
+    /// a stage missing from it has none.
+    /// </summary>
+    public static ProjectDto ToDto(this Project project, IReadOnlyDictionary<Guid, int> taskCounts) => new(
         project.Id,
         project.ClientId,
         project.Name,
@@ -51,13 +65,26 @@ internal static class ProjectMappings
         project.Status,
         project.HasStages,
         project.CreatedAt,
+        project.UpdatedAt,
         project.DueDate,
         project.ToTagDtos(),
         project.Stages
             .Where(s => !s.IsGeneric)
             .OrderBy(s => s.Position)
-            .Select(s => new StageDto(s.Id, s.StageName!.Name, s.Status))
+            .Select(s => s.ToDto(taskCounts.GetValueOrDefault(s.Id)))
             .ToList());
+
+    /// <summary>Maps a named stage. Its StageName navigation must be loaded.</summary>
+    public static StageDto ToDto(this Stage stage, int taskCount) => new(
+        stage.Id,
+        stage.StageName!.Name,
+        stage.Position,
+        stage.Description,
+        stage.Status,
+        stage.EstimatedHours,
+        stage.DueDate,
+        stage.HasDeliverable,
+        taskCount);
 
     public static ProjectSummaryDto ToSummaryDto(this Project project) => new(
         project.Id,

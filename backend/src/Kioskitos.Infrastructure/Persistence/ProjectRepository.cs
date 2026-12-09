@@ -17,6 +17,17 @@ public sealed class ProjectRepository(AppDbContext db) : IProjectRepository
             .AsSplitQuery() // avoids multiplying tag rows by stage rows
             .FirstOrDefaultAsync(p => p.Id == projectId && p.UserId == userId, ct);
 
+    // Tracked on purpose: changes to the loaded project (its data, tags or a new stage)
+    // are detected and written by SaveChanges.
+    public Task<Project?> GetForUpdateAsync(Guid userId, Guid projectId, CancellationToken ct) =>
+        db.Projects
+            .Include(p => p.Tags)
+            .ThenInclude(pt => pt.Tag)
+            .Include(p => p.Stages)
+            .ThenInclude(s => s.StageName)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(p => p.Id == projectId && p.UserId == userId, ct);
+
     public async Task<IReadOnlyList<Project>> ListByClientAsync(
         Guid userId, Guid clientId, CancellationToken ct) =>
         await WithTags()
@@ -33,6 +44,18 @@ public sealed class ProjectRepository(AppDbContext db) : IProjectRepository
             where project.UserId == userId && client.UserId == userId
             select new ProjectWithClientName(project, client.Name))
             .ToListAsync(ct);
+
+    public async Task<IReadOnlyDictionary<Guid, int>> CountTasksByStageAsync(
+        Guid projectId, CancellationToken ct) =>
+        // Tasks only know their stage, so the project is reached by joining the stages.
+        await (
+            from task in db.Tasks
+            join stage in db.Stages on task.StageId equals stage.Id
+            where stage.ProjectId == projectId
+            select task.StageId)
+            .GroupBy(stageId => stageId)
+            .Select(g => new { StageId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.StageId, x => x.Count, ct);
 
     public Task SaveChangesAsync(CancellationToken ct) =>
         db.SaveChangesAsync(ct);

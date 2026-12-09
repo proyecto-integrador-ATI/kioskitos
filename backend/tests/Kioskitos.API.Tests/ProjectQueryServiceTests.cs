@@ -44,6 +44,22 @@ public sealed class ProjectQueryServiceTests
     }
 
     [Fact]
+    public async Task GetById_ReturnsTaskCountPerStage_ZeroWhenTheStageHasNone()
+    {
+        var project = new Project(UserId, ClientId, "App", null, null, null, true, null);
+        var design = project.AddStage(new StageName(UserId, "Design"));
+        project.AddStage(new StageName(UserId, "Development"));
+        await _projects.AddAsync(project, CancellationToken.None);
+        await _projects.SaveChangesAsync(CancellationToken.None);
+        _projects.TaskCounts[design.Id] = 3;
+
+        var dto = await _service.GetByIdAsync(UserId, project.Id, CancellationToken.None);
+
+        Assert.NotNull(dto);
+        Assert.Equal([3, 0], dto.Stages.Select(s => s.TaskCount));
+    }
+
+    [Fact]
     public async Task GetById_OfAnotherUser_ReturnsNull()
     {
         var project = await SeedAsync("Website");

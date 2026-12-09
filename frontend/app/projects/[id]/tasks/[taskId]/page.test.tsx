@@ -1,0 +1,121 @@
+import { render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ApiError } from "../../../../../services/apiError";
+import { setNotice } from "../../../../../services/notice";
+import TaskPage from "./page";
+
+const replace = vi.fn();
+const router = { replace };
+const apiFetch = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => router,
+  useParams: () => ({ id: "p1", taskId: "t1" }),
+}));
+vi.mock("../../../../../services/api", () => ({
+  apiFetch: (...args: unknown[]) => apiFetch(...args),
+}));
+
+const PROJECT = {
+  id: "p1",
+  clientId: "c1",
+  name: "Website",
+  description: null,
+  objectives: null,
+  scope: null,
+  status: "Planning",
+  hasStages: true,
+  createdAt: "2026-11-21T18:00:00Z",
+  dueDate: null,
+  tags: [],
+  stages: [{ id: "s1", name: "Diseño", status: "Planning" }],
+};
+
+const TASK = {
+  id: "t1",
+  projectId: "p1",
+  stageId: "s1",
+  name: "Wireframes",
+  description: "Home and contact",
+  status: "InReview",
+  estimatedHours: 4,
+  loggedHours: 0,
+  createdAt: "2026-11-21T18:00:00Z",
+  updatedAt: "2026-11-21T18:00:00Z",
+  dueDate: "2027-03-01",
+  hasDeliverable: true,
+  comments: "Ask for the logo",
+  tags: [{ id: "g1", name: "Web" }],
+};
+
+// The page loads the project and the task in parallel, so answer by path.
+const answer = (task: () => Promise<unknown>) =>
+  apiFetch.mockImplementation((path: string) =>
+    path.includes("/tasks/") ? task() : Promise.resolve(PROJECT),
+  );
+
+describe("TaskPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.setItem("kioskitos_token", "jwt");
+  });
+
+  it("redirects to login when there is no session", () => {
+    localStorage.clear();
+    render(<TaskPage />);
+    expect(replace).toHaveBeenCalledWith("/login");
+  });
+
+  it("shows the full task detail", async () => {
+    answer(() => Promise.resolve(TASK));
+
+    render(<TaskPage />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Wireframes" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Estado de Wireframes")).toHaveValue("InReview");
+    expect(screen.getByText("1 mar 2027")).toBeInTheDocument();
+    expect(screen.getByText("4 h estimadas · 0 h registradas")).toBeInTheDocument();
+    expect(screen.getByText("Sí")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Etiquetas" })).getByText("Web")).toBeInTheDocument();
+    expect(screen.getByText("Home and contact")).toBeInTheDocument();
+    expect(screen.getByText("Ask for the logo")).toBeInTheDocument();
+    const breadcrumb = within(screen.getByRole("navigation", { name: "Ruta" }));
+    expect(breadcrumb.getByRole("link", { name: "Diseño" })).toHaveAttribute("href", "/projects/p1/stages/s1");
+    expect(breadcrumb.getByRole("link", { name: "Website" })).toHaveAttribute("href", "/projects/p1");
+    expect(apiFetch).toHaveBeenCalledWith("/api/projects/p1/tasks/t1", expect.anything());
+  });
+
+  it("offers to edit the task and shows the notice left by the edit page", async () => {
+    answer(() => Promise.resolve(TASK));
+    setNotice('Guardamos los cambios de la tarea "Wireframes".');
+
+    render(<TaskPage />);
+
+    expect(await screen.findByRole("link", { name: "Editar tarea" })).toHaveAttribute(
+      "href",
+      "/projects/p1/tasks/t1/edit",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent('Guardamos los cambios de la tarea "Wireframes".');
+  });
+
+  it("links back to the project when the task has no stage", async () => {
+    answer(() => Promise.resolve({ ...TASK, stageId: null }));
+
+    render(<TaskPage />);
+
+    await screen.findByRole("heading", { level: 1, name: "Wireframes" });
+    const breadcrumb = within(screen.getByRole("navigation", { name: "Ruta" }));
+    expect(breadcrumb.getByRole("link", { name: "Website" })).toHaveAttribute("href", "/projects/p1");
+    expect(breadcrumb.queryByRole("link", { name: "Diseño" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Etapa")).not.toBeInTheDocument();
+  });
+
+  it("shows an error when the task does not exist or is not the user's", async () => {
+    answer(() => Promise.reject(new ApiError(404, null)));
+
+    render(<TaskPage />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("La tarea no existe.");
+  });
+});

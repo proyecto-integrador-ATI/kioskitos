@@ -6,6 +6,9 @@ import { useFieldArray, useForm } from "react-hook-form";
 import { z } from "zod";
 import { ApiError } from "../services/apiError";
 import type { Client } from "../services/clients";
+import { Button, ButtonLink } from "./Button";
+import { Alert, Notice } from "./Feedback";
+import { Field, TextArea, TextInput } from "./Field";
 
 const optional = (max: number, message: string) =>
   z
@@ -67,13 +70,11 @@ type Props = {
   onSubmit: (data: ClientFormData) => Promise<ReactNode>;
   /** Clears the form after saving (registration); editing keeps the saved values. */
   resetOnSuccess?: boolean;
+  /** "Cancelar" goes back here. */
+  cancelHref: string;
 };
 
-const inputClass =
-  "mt-1 w-full rounded-[10px] border border-green bg-white px-3 py-2 text-normal text-green";
-const labelClass = "text-small font-medium text-green";
-const errorClass = "mt-1 text-small text-red";
-
+/** Client form of the Figma "Nuevo cliente" screen, shared by create and edit. */
 export function ClientForm({
   defaultValues,
   submitLabel,
@@ -81,6 +82,7 @@ export function ClientForm({
   failureMessage,
   onSubmit,
   resetOnSuccess = true,
+  cancelHref,
 }: Props) {
   const [result, setResult] = useState<Result>(null);
 
@@ -116,102 +118,103 @@ export function ClientForm({
     }
   }
 
+  const invalid = (error: unknown, id: string) =>
+    error ? { "aria-invalid": true, "aria-describedby": `${id}-error` } : {};
+
   return (
     <form
       onSubmit={handleSubmit(submit)}
       onChange={() => setResult(null)}
       noValidate
-      className="mt-8 flex flex-col gap-6"
+      className="flex max-w-[720px] flex-col gap-4"
     >
-      <fieldset className="flex flex-col gap-4 rounded-[20px] border border-green bg-cream p-6">
-        <legend className="px-2 text-normal font-bold text-green">Datos del cliente</legend>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Nombre" htmlFor="name" error={errors.name?.message} errorId="name-error">
+          <TextInput id="name" placeholder="Ej.: Luna Café" {...invalid(errors.name, "name")} {...register("name")} />
+        </Field>
+        <Field label="Rubro (opcional)" htmlFor="industry" error={errors.industry?.message} errorId="industry-error">
+          <TextInput
+            id="industry"
+            placeholder="Ej.: Gastronomía"
+            {...invalid(errors.industry, "industry")}
+            {...register("industry")}
+          />
+        </Field>
+      </div>
 
-        <div>
-          <label htmlFor="name" className={labelClass}>Nombre *</label>
-          <input id="name" className={inputClass} aria-invalid={!!errors.name} {...register("name")} />
-          {errors.name && <p className={errorClass}>{errors.name.message}</p>}
-        </div>
+      <Field label="Notas (opcional)" htmlFor="notes" error={errors.notes?.message} errorId="notes-error">
+        <TextArea
+          id="notes"
+          placeholder="Lo que quieras recordar de este cliente"
+          {...invalid(errors.notes, "notes")}
+          {...register("notes")}
+        />
+      </Field>
 
-        <div>
-          <label htmlFor="industry" className={labelClass}>Rubro</label>
-          <input id="industry" className={inputClass} aria-invalid={!!errors.industry} {...register("industry")} />
-          {errors.industry && <p className={errorClass}>{errors.industry.message}</p>}
-        </div>
-
-        <div>
-          <label htmlFor="notes" className={labelClass}>Notas</label>
-          <textarea id="notes" rows={3} className={inputClass} aria-invalid={!!errors.notes} {...register("notes")} />
-          {errors.notes && <p className={errorClass}>{errors.notes.message}</p>}
-        </div>
-      </fieldset>
-
-      <fieldset className="flex flex-col gap-4 rounded-[20px] border border-green bg-cream p-6">
-        <legend className="px-2 text-normal font-bold text-green">Personas de contacto</legend>
-
-        {contacts.fields.map((field, i) => {
-          const e = errors.contacts?.[i];
-          return (
-            <div key={field.id} className="flex flex-col gap-3 border-b border-green/30 pb-4 last:border-b-0 last:pb-0">
-              <div className="flex items-center justify-between">
-                <p className="text-small font-bold text-green">Contacto {i + 1}</p>
-                {contacts.fields.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => contacts.remove(i)}
-                    className="text-small text-red hover:underline"
-                  >
-                    Quitar
-                  </button>
-                )}
-              </div>
-              <div className="grid gap-3 md:grid-cols-3">
-                <div>
-                  <label htmlFor={`contact-${i}-name`} className={labelClass}>Nombre *</label>
-                  <input id={`contact-${i}-name`} className={inputClass} aria-invalid={!!e?.name} {...register(`contacts.${i}.name`)} />
-                  {e?.name && <p className={errorClass}>{e.name.message}</p>}
-                </div>
-                <div>
-                  <label htmlFor={`contact-${i}-email`} className={labelClass}>Email *</label>
-                  <input id={`contact-${i}-email`} type="email" className={inputClass} aria-invalid={!!e?.email} {...register(`contacts.${i}.email`)} />
-                  {e?.email && <p className={errorClass}>{e.email.message}</p>}
-                </div>
-                <div>
-                  <label htmlFor={`contact-${i}-phone`} className={labelClass}>Teléfono *</label>
-                  <input id={`contact-${i}-phone`} type="tel" className={inputClass} aria-invalid={!!e?.phone} {...register(`contacts.${i}.phone`)} />
-                  {e?.phone && <p className={errorClass}>{e.phone.message}</p>}
-                </div>
-              </div>
+      {contacts.fields.map((field, i) => {
+        const e = errors.contacts?.[i];
+        const prefix = `contact-${i}`;
+        const title = contacts.fields.length > 1 ? `Persona de contacto ${i + 1}` : "Persona de contacto";
+        return (
+          <fieldset key={field.id} className="relative flex flex-col gap-4 pt-2">
+            <legend className="float-left pt-2 text-special-header text-green">{title}</legend>
+            {contacts.fields.length > 1 && (
+              <Button
+                variant="danger"
+                onClick={() => contacts.remove(i)}
+                aria-label={`Quitar ${title}`}
+                className="absolute top-0 right-0"
+              >
+                Quitar
+              </Button>
+            )}
+            <Field label="Nombre" htmlFor={`${prefix}-name`} error={e?.name?.message} errorId={`${prefix}-name-error`}>
+              <TextInput
+                id={`${prefix}-name`}
+                placeholder="Ej.: Ana Pérez"
+                {...invalid(e?.name, `${prefix}-name`)}
+                {...register(`contacts.${i}.name`)}
+              />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Email" htmlFor={`${prefix}-email`} error={e?.email?.message} errorId={`${prefix}-email-error`}>
+                <TextInput
+                  id={`${prefix}-email`}
+                  type="email"
+                  placeholder="ana@ejemplo.com"
+                  {...invalid(e?.email, `${prefix}-email`)}
+                  {...register(`contacts.${i}.email`)}
+                />
+              </Field>
+              <Field label="Teléfono" htmlFor={`${prefix}-phone`} error={e?.phone?.message} errorId={`${prefix}-phone-error`}>
+                <TextInput
+                  id={`${prefix}-phone`}
+                  type="tel"
+                  placeholder="099 000 000"
+                  {...invalid(e?.phone, `${prefix}-phone`)}
+                  {...register(`contacts.${i}.phone`)}
+                />
+              </Field>
             </div>
-          );
-        })}
+          </fieldset>
+        );
+      })}
 
-        <button
-          type="button"
-          onClick={() => contacts.append(EMPTY_CONTACT)}
-          className="w-fit rounded-full border border-green px-4 py-2 text-small font-medium text-green hover:bg-white"
-        >
-          + Agregar contacto
-        </button>
-      </fieldset>
+      <Button variant="secondary" icon="plus" onClick={() => contacts.append(EMPTY_CONTACT)} className="w-fit">
+        Agregar otro contacto
+      </Button>
 
-      <button
-        type="submit"
-        disabled={isSubmitting}
-        className="w-fit rounded-full bg-green px-6 py-3 text-normal text-cream hover:opacity-90 disabled:opacity-50"
-      >
-        {isSubmitting ? submittingLabel : submitLabel}
-      </button>
+      <div className="flex flex-wrap items-center gap-2 pt-2">
+        <Button type="submit" disabled={isSubmitting}>
+          {isSubmitting ? submittingLabel : submitLabel}
+        </Button>
+        <ButtonLink variant="ghost" href={cancelHref}>
+          Cancelar
+        </ButtonLink>
+      </div>
 
-      {result?.kind === "success" && (
-        <p role="status" className="rounded-[10px] border border-green bg-white p-3 text-normal text-green">
-          {result.message}
-        </p>
-      )}
-      {result?.kind === "error" && (
-        <p role="alert" className="rounded-[10px] border border-red bg-white p-3 text-normal text-red">
-          {result.message}
-        </p>
-      )}
+      {result?.kind === "success" && <Notice>{result.message}</Notice>}
+      {result?.kind === "error" && <Alert>{result.message}</Alert>}
     </form>
   );
 }

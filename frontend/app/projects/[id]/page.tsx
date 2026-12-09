@@ -1,101 +1,348 @@
 "use client";
 
-import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { AppShell } from "../../../components/AppShell";
+import { Button, ButtonLink } from "../../../components/Button";
+import { Alert, EmptyState, LoadError, Loading, Notice } from "../../../components/Feedback";
+import { NewTaskModal } from "../../../components/NewTaskModal";
+import { PageHeader, SectionTitle, type Crumb } from "../../../components/PageHeader";
+import { ProjectTabs, tabPanelId, type ProjectTab } from "../../../components/ProjectTabs";
+import { StageModal } from "../../../components/StageModal";
+import { StatusBadge } from "../../../components/StatusBadge";
+import { TagList } from "../../../components/Tag";
+import { TaskPanel } from "../../../components/TaskPanel";
+import { TasksSection } from "../../../components/TasksSection";
 import { ApiError } from "../../../services/apiError";
 import { getToken } from "../../../services/auth";
-import { formatDate, getProject, STATUS_LABELS, type Project } from "../../../services/projects";
+import { getClient } from "../../../services/clients";
+import { formatLongDate } from "../../../services/dates";
+import { takeNotice } from "../../../services/notice";
+import type { ProjectTask } from "../../../services/tasks";
+import {
+  addStage,
+  changeProjectStatus,
+  getProject,
+  type Project,
+  type ProjectStatus,
+  type Stage,
+  type StageInput,
+} from "../../../services/projects";
 
 type State =
   | { kind: "loading" }
   | { kind: "loaded"; project: Project }
   | { kind: "error"; message: string };
 
+/** Task creation from the header (no stage) or from a stage header. */
+type Creating = { stageId?: string } | null;
+
+const ADD_STAGE_ERRORS: Record<string, string> = {
+  project_not_found: "El proyecto ya no existe.",
+  project_without_stages: "Este proyecto no se organiza en etapas.",
+  stage_already_exists: "El proyecto ya tiene una etapa de ese tipo. Elegí otro.",
+  invalid_data: "Revisá los datos de la etapa.",
+};
+
+const ADD_STAGE_GENERIC_ERROR = "No pudimos agregar la etapa. Probá de nuevo.";
+
+function addStageErrorMessage(err: unknown) {
+  if (!(err instanceof ApiError)) return ADD_STAGE_GENERIC_ERROR;
+  const errorCode = err.problem?.errorCode;
+  if (errorCode && ADD_STAGE_ERRORS[errorCode]) return ADD_STAGE_ERRORS[errorCode];
+  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
+  if (err.status === 400) return ADD_STAGE_ERRORS.invalid_data;
+  return ADD_STAGE_GENERIC_ERROR;
+}
+
 function ProjectDetail() {
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
-  // The detail is reached from two lists; "from" says which one the back link returns to.
+  // The detail is reached from two lists; "from" says which one the breadcrumb returns to.
   const fromAllProjects = useSearchParams().get("from") === "projects";
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [clientName, setClientName] = useState<string | null>(null);
+  const [tab, setTab] = useState<ProjectTab>("Etapas y tareas");
+  const [addingStage, setAddingStage] = useState(false);
+  const [creating, setCreating] = useState<Creating>(null);
+  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  // One notice for the whole page: the one-shot notice left by another page, or the stage just added.
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // With cacheComponents, Next hides the page with <Activity> instead of unmounting it.
+  // Close the dialogs and the panel and drop the notice when the page is hidden, so coming back starts clean.
+  useLayoutEffect(
+    () => () => {
+      setAddingStage(false);
+      setCreating(null);
+      setOpenTaskId(null);
+      setNotice(null);
+      setStatusError(null);
+    },
+    [],
+  );
+
+  /** Saves the stage from the dialog; returns the message to show in it when it fails. */
+  async function saveStage(projectId: string, input: StageInput) {
+    let stage: Stage;
+    try {
+      stage = await addStage(projectId, input);
+    } catch (err) {
+      return addStageErrorMessage(err);
+    }
+    onStageAdded(stage);
+  }
+
+  function onStageAdded(stage: Stage) {
+    setAddingStage(false);
+    setNotice(`Agregamos la etapa «${stage.name}».`);
+    // The backend puts it at the end, so appending keeps the order without reloading the project.
+    setState((current) =>
+      current.kind === "loaded"
+        ? { kind: "loaded", project: { ...current.project, stages: [...current.project.stages, stage] } }
+        : current,
+    );
+  }
+
+  function onTaskCreated(task: ProjectTask) {
+    setCreating(null);
+    setNotice(`Creamos la tarea «${task.name}».`);
+    setReloadKey((k) => k + 1);
+    // Only the count of the task's stage changes, so it is bumped here instead of reloading the project.
+    setState((current) =>
+      current.kind === "loaded"
+        ? {
+            kind: "loaded",
+            project: {
+              ...current.project,
+              stages: current.project.stages.map((s) =>
+                s.id === task.stageId ? { ...s, taskCount: s.taskCount + 1 } : s,
+              ),
+            },
+          }
+        : current,
+    );
+  }
+
+  function startAddingStage() {
+    setNotice(null);
+    setAddingStage(true);
+  }
+
+  async function changeStatus(project: Project, status: ProjectStatus) {
+    setSavingStatus(true);
+    setStatusError(null);
+    try {
+      const updated = await changeProjectStatus(project, status);
+      setState({ kind: "loaded", project: { ...project, status: updated.status } });
+    } catch {
+      setStatusError("No pudimos cambiar el estado del proyecto. Probá de nuevo.");
+    } finally {
+      setSavingStatus(false);
+    }
+  }
 
   useEffect(() => {
     if (!getToken()) {
       router.replace("/login");
       return;
     }
+    // Strict Mode runs the effect twice: only the live run may consume the one-shot notice.
+    let current = true;
     getProject(id)
-      .then((project) => setState({ kind: "loaded", project }))
-      .catch((e) =>
+      .then((project) => {
+        if (!current) return;
+        setState({ kind: "loaded", project });
+        setNotice(takeNotice());
+        // Only for the breadcrumb and the subtitle: the page works without it.
+        getClient(project.clientId)
+          .then((client) => current && setClientName(client.name))
+          .catch(() => current && setClientName(null));
+      })
+      .catch((e) => {
+        if (!current) return;
         setState({
           kind: "error",
           message:
             e instanceof ApiError && e.status === 404
               ? "El proyecto no existe."
               : "No pudimos cargar el proyecto.",
-        }),
-      );
+        });
+      });
+    return () => {
+      current = false;
+    };
   }, [id, router]);
 
-  if (state.kind === "loading") return <p className="p-8 text-slate-600">Cargando…</p>;
-  if (state.kind === "error") {
-    return <p role="alert" className="p-8 text-red-700">{state.message}</p>;
+  const rootCrumb: Crumb = fromAllProjects || state.kind !== "loaded"
+    ? { label: "Proyectos", href: "/projects" }
+    : { label: clientName ?? "Cliente", href: `/clients/${state.project.clientId}` };
+
+  if (state.kind !== "loaded") {
+    return (
+      <AppShell active={fromAllProjects ? "Proyectos" : "Clientes"}>
+        <PageHeader title="Proyecto" breadcrumb={[rootCrumb, { label: "Proyecto" }]} />
+        {state.kind === "loading" ? <Loading /> : <LoadError message={state.message} />}
+      </AppShell>
+    );
   }
 
   const { project } = state;
+  const subtitle = [clientName, project.dueDate && `Entrega: ${formatLongDate(project.dueDate)}`]
+    .filter(Boolean)
+    .join(" · ");
+  const projectOption = { id: project.id, name: project.name, clientName: clientName ?? undefined };
+
+  // A project organized in stages but without any has nowhere to put a task, so the first step is adding one.
+  const stagesAndTasks =
+    project.hasStages && project.stages.length === 0 ? (
+      <EmptyState
+        title="Todavía no hay etapas."
+        description="Agregá la primera etapa para organizar las tareas del proyecto."
+        action={
+          <Button variant="secondary" icon="plus" onClick={startAddingStage}>
+            Agregar etapa
+          </Button>
+        }
+      />
+    ) : (
+      <>
+        <TasksSection
+          projectId={project.id}
+          stages={project.stages}
+          selectedTaskId={openTaskId}
+          onOpenTask={setOpenTaskId}
+          onAddTask={(stageId) => setCreating({ stageId })}
+          reloadKey={reloadKey}
+        />
+        {project.hasStages && (
+          <Button variant="secondary" icon="plus" className="w-fit" onClick={startAddingStage}>
+            Agregar etapa
+          </Button>
+        )}
+      </>
+    );
 
   return (
-    <main className="mx-auto w-full max-w-3xl p-8">
-      {fromAllProjects ? (
-        <Link href="/projects" className="text-sm text-slate-600 hover:underline">
-          ← Volver a todos los proyectos
-        </Link>
-      ) : (
-        <Link
-          href={`/clients/${project.clientId}/projects`}
-          className="text-sm text-slate-600 hover:underline"
-        >
-          ← Volver a los proyectos del cliente
-        </Link>
-      )}
-      <h1 className="mt-4 text-2xl font-bold">{project.name}</h1>
+    <AppShell
+      active={fromAllProjects ? "Proyectos" : "Clientes"}
+      panel={
+        openTaskId && (
+          <TaskPanel
+            projectId={project.id}
+            taskId={openTaskId}
+            context={[clientName, project.name].filter(Boolean).join(" · ")}
+            onClose={() => setOpenTaskId(null)}
+            onStatusChanged={() => setReloadKey((k) => k + 1)}
+          />
+        )
+      }
+    >
+      <PageHeader
+        title={project.name}
+        breadcrumb={[rootCrumb, { label: project.name }]}
+        badge={
+          <StatusBadge
+            editable
+            status={project.status}
+            label="Estado del proyecto"
+            disabled={savingStatus}
+            onChange={(status) => changeStatus(project, status)}
+          />
+        }
+        subtitle={subtitle || undefined}
+        actions={
+          <>
+            <ButtonLink
+              variant="secondary"
+              href={`/projects/${project.id}/edit${fromAllProjects ? "?from=projects" : ""}`}
+            >
+              Editar proyecto
+            </ButtonLink>
+            <Button icon="plus" onClick={() => setCreating({})}>
+              Nueva tarea
+            </Button>
+          </>
+        }
+      />
 
-      <dl className="mt-6 grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-        <dt className="font-medium">Estado</dt>
-        <dd>{STATUS_LABELS[project.status]}</dd>
-        <dt className="font-medium">Fecha de entrega</dt>
-        <dd>{project.dueDate ? formatDate(project.dueDate) : "Sin fecha"}</dd>
-        <dt className="font-medium">Etapas</dt>
-        <dd>
-          {project.stages.length > 0 ? (
-            <ol className="list-decimal pl-5">
-              {project.stages.map((s) => (
-                <li key={s.id}>
-                  {s.name} <span className="text-slate-500">({STATUS_LABELS[s.status]})</span>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            "Sin etapas"
-          )}
-        </dd>
-        <dt className="font-medium">Etiquetas</dt>
-        <dd>{project.tags.length > 0 ? project.tags.map((t) => t.name).join(", ") : "Sin etiquetas"}</dd>
-        <dt className="font-medium">Descripción</dt>
-        <dd className="whitespace-pre-line">{project.description ?? "—"}</dd>
-        <dt className="font-medium">Objetivos</dt>
-        <dd className="whitespace-pre-line">{project.objectives ?? "—"}</dd>
-        <dt className="font-medium">Alcance</dt>
-        <dd className="whitespace-pre-line">{project.scope ?? "—"}</dd>
-      </dl>
-    </main>
+      {notice && <Notice>{notice}</Notice>}
+      {statusError && <Alert>{statusError}</Alert>}
+
+      <div className="flex flex-col gap-6">
+        <ProjectTabs active={tab} onChange={setTab} />
+
+        <div role="tabpanel" id={tabPanelId(tab)} aria-label={tab} className="flex flex-col gap-6">
+          {tab === "Etapas y tareas" ? stagesAndTasks : <ProjectInfo project={project} />}
+        </div>
+      </div>
+
+      {addingStage && (
+        <StageModal
+          unavailableStageNames={project.stages.map((s) => s.name)}
+          onSave={(input) => saveStage(project.id, input)}
+          onClose={() => setAddingStage(false)}
+        />
+      )}
+
+      {creating && (
+        <NewTaskModal
+          projects={[projectOption]}
+          defaultProjectId={project.id}
+          defaultStageId={creating.stageId}
+          stages={project.stages}
+          onClose={() => setCreating(null)}
+          onCreated={onTaskCreated}
+        />
+      )}
+    </AppShell>
+  );
+}
+
+function InfoBlock({ title, id, children }: { title: string; id: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-2">
+      <SectionTitle id={id}>{title}</SectionTitle>
+      {children}
+    </section>
+  );
+}
+
+const text = (value: string | null) => (
+  <p className="text-small whitespace-pre-line text-green">{value ?? "—"}</p>
+);
+
+/** "Información" tab: the general data of the project. */
+function ProjectInfo({ project }: { project: Project }) {
+  return (
+    <div className="flex max-w-[720px] flex-col gap-6">
+      <InfoBlock title="Descripción" id="info-description">
+        {text(project.description)}
+      </InfoBlock>
+      <InfoBlock title="Objetivos" id="info-objectives">
+        {text(project.objectives)}
+      </InfoBlock>
+      <InfoBlock title="Alcance" id="info-scope">
+        {text(project.scope)}
+      </InfoBlock>
+      <InfoBlock title="Etiquetas" id="info-tags">
+        {project.tags.length > 0 ? (
+          <TagList tags={project.tags} />
+        ) : (
+          <p className="text-small text-secondary">Sin etiquetas</p>
+        )}
+      </InfoBlock>
+    </div>
   );
 }
 
 export default function ProjectPage() {
   // useParams needs a Suspense boundary because cacheComponents is enabled.
   return (
-    <Suspense fallback={<p className="p-8 text-slate-600">Cargando…</p>}>
+    <Suspense fallback={<Loading />}>
       <ProjectDetail />
     </Suspense>
   );

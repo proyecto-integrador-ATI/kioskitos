@@ -109,7 +109,7 @@ public sealed class ProjectTests
         Assert.Equal(ProjectStatus.Planning, stage.Status);
         Assert.Null(stage.StageNameId);
         Assert.Null(stage.Description);
-        Assert.Null(stage.Deliverable);
+        Assert.False(stage.HasDeliverable);
         Assert.Null(stage.EstimatedHours);
         Assert.Null(stage.DueDate);
     }
@@ -177,6 +177,10 @@ public sealed class ProjectTests
                 Assert.Equal(0, s.Position);
                 Assert.Equal(ProjectStatus.Planning, s.Status);
                 Assert.Equal(project.Id, s.ProjectId);
+                Assert.Null(s.Description);
+                Assert.Null(s.EstimatedHours);
+                Assert.Null(s.DueDate);
+                Assert.False(s.HasDeliverable);
             },
             s =>
             {
@@ -213,5 +217,137 @@ public sealed class ProjectTests
 
         Assert.Throws<InvalidOperationException>(() => project.AddStage(design));
         Assert.Single(project.Stages);
+    }
+
+    [Fact]
+    public void AddStage_WithDetails_StoresThem()
+    {
+        var project = CreateProject(hasStages: true);
+        var dueDate = new DateOnly(2027, 3, 1);
+
+        var stage = project.AddStage(
+            new StageName(UserId, "Design"),
+            new StageDetails("  Wireframes  ", ProjectStatus.InProgress, 12.5m, dueDate, HasDeliverable: true));
+
+        Assert.Equal("Wireframes", stage.Description);
+        Assert.Equal(ProjectStatus.InProgress, stage.Status);
+        Assert.Equal(12.5m, stage.EstimatedHours);
+        Assert.Equal(dueDate, stage.DueDate);
+        Assert.True(stage.HasDeliverable);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void AddStage_WithBlankDescription_StoresNull(string description)
+    {
+        var project = CreateProject(hasStages: true);
+
+        var stage = project.AddStage(new StageName(UserId, "Design"), new StageDetails(description));
+
+        Assert.Null(stage.Description);
+    }
+
+    [Fact]
+    public void AddStage_WithTooLongDescription_Throws()
+    {
+        var project = CreateProject(hasStages: true);
+        var details = new StageDetails(new string('a', Stage.DescriptionMaxLength + 1));
+
+        Assert.Throws<ArgumentException>(() => project.AddStage(new StageName(UserId, "Design"), details));
+        Assert.Empty(project.Stages);
+    }
+
+    [Fact]
+    public void AddStage_WithUndefinedStatus_Throws()
+    {
+        var project = CreateProject(hasStages: true);
+        var details = new StageDetails(Status: (ProjectStatus)99);
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => project.AddStage(new StageName(UserId, "Design"), details));
+        Assert.Empty(project.Stages);
+    }
+
+    [Theory]
+    [InlineData(-0.5)]
+    [InlineData(1_000_000)]
+    public void AddStage_WithEstimatedHoursOutOfRange_Throws(double hours)
+    {
+        var project = CreateProject(hasStages: true);
+        var details = new StageDetails(EstimatedHours: (decimal)hours);
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => project.AddStage(new StageName(UserId, "Design"), details));
+        Assert.Empty(project.Stages);
+    }
+
+    [Fact]
+    public void AddStage_WithZeroEstimatedHours_IsAllowed()
+    {
+        var project = CreateProject(hasStages: true);
+
+        var stage = project.AddStage(new StageName(UserId, "Design"), new StageDetails(EstimatedHours: 0));
+
+        Assert.Equal(0m, stage.EstimatedHours);
+    }
+
+    [Fact]
+    public void UpdateDetails_ReplacesDataAndSetsUpdatedAt_WithoutTouchingStages()
+    {
+        var userId = Guid.NewGuid();
+        var project = new Project(userId, Guid.NewGuid(), "Website", "Old", null, null, false, null);
+        var stageId = Assert.Single(project.Stages).Id;
+        var newClientId = Guid.NewGuid();
+
+        project.UpdateDetails(newClientId, "  App ", "  ", "Goals", null, ProjectStatus.InProgress, new DateOnly(2027, 5, 1));
+
+        Assert.Equal(newClientId, project.ClientId);
+        Assert.Equal("App", project.Name);
+        Assert.Null(project.Description); // blank optional text becomes null
+        Assert.Equal("Goals", project.Objectives);
+        Assert.Equal(ProjectStatus.InProgress, project.Status);
+        Assert.NotNull(project.UpdatedAt);
+        Assert.Equal(stageId, Assert.Single(project.Stages).Id);
+    }
+
+    [Fact]
+    public void UpdateDetails_WithoutName_Throws()
+    {
+        var project = new Project(Guid.NewGuid(), Guid.NewGuid(), "Website", null, null, null, false, null);
+
+        Assert.Throws<ArgumentException>(() =>
+            project.UpdateDetails(project.ClientId, " ", null, null, null, ProjectStatus.Planning, null));
+    }
+
+    [Fact]
+    public void ReplaceTags_RemovesDroppedAndAddsNew()
+    {
+        var userId = Guid.NewGuid();
+        var project = new Project(userId, Guid.NewGuid(), "Website", null, null, null, false, null);
+        var kept = new Tag(userId, "Branding");
+        var dropped = new Tag(userId, "Old");
+        var added = new Tag(userId, "Web");
+        project.AddTag(kept);
+        project.AddTag(dropped);
+
+        project.ReplaceTags([kept, added]);
+
+        Assert.Equal(
+            new[] { kept.Id, added.Id }.Order(),
+            project.Tags.Select(pt => pt.TagId).Order());
+    }
+
+    [Fact]
+    public void ReplaceTags_WithTagOfAnotherUser_ThrowsAndKeepsCurrentTags()
+    {
+        var userId = Guid.NewGuid();
+        var project = new Project(userId, Guid.NewGuid(), "Website", null, null, null, false, null);
+        var mine = new Tag(userId, "Branding");
+        project.AddTag(mine);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            project.ReplaceTags([new Tag(Guid.NewGuid(), "Foreign")]));
+        Assert.Equal(mine.Id, Assert.Single(project.Tags).TagId);
     }
 }

@@ -159,6 +159,9 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
@@ -186,6 +189,74 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
                     b.ToTable("project_tags", (string)null);
                 });
 
+            modelBuilder.Entity("Kioskitos.Domain.Entities.ProjectTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Comments")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal?>("EstimatedHours")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)");
+
+                    b.Property<bool>("HasDeliverable")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("LoggedHours")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("StageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StageId");
+
+                    b.ToTable("tasks", (string)null);
+                });
+
+            modelBuilder.Entity("Kioskitos.Domain.Entities.ProjectTaskTag", b =>
+                {
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TagId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("TaskId", "TagId");
+
+                    b.HasIndex("TagId");
+
+                    b.ToTable("task_tags", (string)null);
+                });
+
             modelBuilder.Entity("Kioskitos.Domain.Entities.Stage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -193,10 +264,6 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Deliverable")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
 
                     b.Property<string>("Description")
                         .HasMaxLength(2000)
@@ -208,6 +275,9 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
                     b.Property<decimal?>("EstimatedHours")
                         .HasPrecision(8, 2)
                         .HasColumnType("numeric(8,2)");
+
+                    b.Property<bool>("HasDeliverable")
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("IsGeneric")
                         .HasColumnType("boolean");
@@ -332,7 +402,7 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("DataProtectionKeys");
+                    b.ToTable("DataProtectionKeys", (string)null);
                 });
 
             modelBuilder.Entity("Kioskitos.Domain.Entities.Client", b =>
@@ -394,6 +464,32 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
                     b.Navigation("Tag");
                 });
 
+            modelBuilder.Entity("Kioskitos.Domain.Entities.ProjectTask", b =>
+                {
+                    b.HasOne("Kioskitos.Domain.Entities.Stage", null)
+                        .WithMany()
+                        .HasForeignKey("StageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Kioskitos.Domain.Entities.ProjectTaskTag", b =>
+                {
+                    b.HasOne("Kioskitos.Domain.Entities.Tag", "Tag")
+                        .WithMany()
+                        .HasForeignKey("TagId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Kioskitos.Domain.Entities.ProjectTask", null)
+                        .WithMany("Tags")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Tag");
+                });
+
             modelBuilder.Entity("Kioskitos.Domain.Entities.Stage", b =>
                 {
                     b.HasOne("Kioskitos.Domain.Entities.Project", null)
@@ -437,6 +533,11 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
                 {
                     b.Navigation("Stages");
 
+                    b.Navigation("Tags");
+                });
+
+            modelBuilder.Entity("Kioskitos.Domain.Entities.ProjectTask", b =>
+                {
                     b.Navigation("Tags");
                 });
 #pragma warning restore 612, 618

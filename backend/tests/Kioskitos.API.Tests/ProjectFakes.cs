@@ -25,6 +25,17 @@ internal sealed class InMemoryProjectRepository : IProjectRepository
     public Task<Project?> GetByIdAsync(Guid userId, Guid projectId, CancellationToken ct) =>
         Task.FromResult(Saved.FirstOrDefault(p => p.Id == projectId && p.UserId == userId));
 
+    /// <summary>
+    /// Builds a fresh project on every load, like EF re-querying after a failed save cleared the
+    /// tracker. When null, the saved instance is returned and changes to it stay in memory.
+    /// </summary>
+    public Func<Project>? LoadForUpdate { get; set; }
+
+    public Task<Project?> GetForUpdateAsync(Guid userId, Guid projectId, CancellationToken ct) =>
+        LoadForUpdate is not null
+            ? Task.FromResult<Project?>(LoadForUpdate())
+            : GetByIdAsync(userId, projectId, ct);
+
     public Task<IReadOnlyList<Project>> ListByClientAsync(Guid userId, Guid clientId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Project>>(
             Saved.Where(p => p.UserId == userId && p.ClientId == clientId).ToList());
@@ -38,6 +49,12 @@ internal sealed class InMemoryProjectRepository : IProjectRepository
                 .Where(p => p.UserId == userId && ClientNames.ContainsKey(p.ClientId))
                 .Select(p => new ProjectWithClientName(p, ClientNames[p.ClientId]))
                 .ToList());
+
+    /// <summary>Task counts returned by CountTasksByStageAsync, by stage id.</summary>
+    public Dictionary<Guid, int> TaskCounts { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, int>> CountTasksByStageAsync(Guid projectId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, int>>(TaskCounts);
 
     public Task SaveChangesAsync(CancellationToken ct)
     {

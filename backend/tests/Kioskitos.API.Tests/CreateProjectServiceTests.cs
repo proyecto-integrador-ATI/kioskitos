@@ -24,9 +24,11 @@ public sealed class CreateProjectServiceTests
         string? description = null,
         Guid? clientId = null,
         string[]? tags = null,
-        string[]? stages = null) =>
+        string[]? stages = null,
+        StageInput[]? stageInputs = null) =>
         new(clientId ?? ClientId, name, description, "Launch", "Landing only",
-            hasStages, new DateOnly(2027, 3, 1), status, tags ?? [], stages ?? []);
+            hasStages, new DateOnly(2027, 3, 1), status, tags ?? [],
+            stageInputs ?? (stages ?? []).Select(s => new StageInput(s)).ToArray());
 
     [Fact]
     public async Task Create_SavesProjectOnceAndReturnsDto()
@@ -94,6 +96,37 @@ public sealed class CreateProjectServiceTests
 
         Assert.Equal(["Design", "Development"], result.Project!.Stages.Select(s => s.Name));
         Assert.Equal(1, _projects.SaveChangesCalls);
+    }
+
+    [Fact]
+    public async Task Create_WithStages_StoresTheDetailsOfEachStage()
+    {
+        var dueDate = new DateOnly(2027, 4, 15);
+
+        var result = await CreateService().CreateAsync(
+            UserId,
+            Command(hasStages: true, stageInputs:
+            [
+                new StageInput("Design", " Wireframes ", ProjectStatus.InProgress, 12.5m, dueDate, HasDeliverable: true),
+                new StageInput("Development"),
+            ]),
+            CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        var stages = Assert.Single(_projects.Saved).Stages.OrderBy(s => s.Position).ToList();
+        Assert.Equal("Wireframes", stages[0].Description);
+        Assert.Equal(ProjectStatus.InProgress, stages[0].Status);
+        Assert.Equal(12.5m, stages[0].EstimatedHours);
+        Assert.Equal(dueDate, stages[0].DueDate);
+        Assert.True(stages[0].HasDeliverable);
+
+        // A stage sent with only its type starts in planning with empty details.
+        Assert.Equal(ProjectStatus.Planning, stages[1].Status);
+        Assert.Null(stages[1].Description);
+        Assert.Null(stages[1].EstimatedHours);
+        Assert.False(stages[1].HasDeliverable);
+
+        Assert.Equal([12.5m, (decimal?)null], result.Project!.Stages.Select(s => s.EstimatedHours));
     }
 
     [Fact]
@@ -183,6 +216,10 @@ public sealed class CreateProjectServiceTests
         Command(hasStages: true, stages: [" "]),
         Command(hasStages: true, stages: [new string('a', StageName.NameMaxLength + 1)]),
         Command(hasStages: true, stages: ["Design", "DESIGN"]),
+        Command(hasStages: true, stageInputs: [new StageInput("Design", new string('a', Stage.DescriptionMaxLength + 1))]),
+        Command(hasStages: true, stageInputs: [new StageInput("Design", Status: (ProjectStatus)99)]),
+        Command(hasStages: true, stageInputs: [new StageInput("Design", EstimatedHours: -1)]),
+        Command(hasStages: true, stageInputs: [new StageInput("Design", EstimatedHours: Stage.EstimatedHoursMax + 0.01m)]),
         // Without stages, none can be sent.
         Command(hasStages: false, stages: ["Design"]),
     };

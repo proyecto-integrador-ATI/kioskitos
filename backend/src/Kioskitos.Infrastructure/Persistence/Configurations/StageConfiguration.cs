@@ -20,7 +20,6 @@ public sealed class StageConfiguration : IEntityTypeConfiguration<Stage>
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.Property(s => s.Description).HasMaxLength(Stage.DescriptionMaxLength);
-        builder.Property(s => s.Deliverable).HasMaxLength(Stage.DeliverableMaxLength);
         builder.Property(s => s.EstimatedHours).HasPrecision(8, 2);
 
         builder.Property(s => s.Status)
