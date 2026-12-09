@@ -137,7 +137,7 @@ public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory fac
     }
 
     [RequiresDatabaseFact]
-    public async Task Remove_DeletesTaskAndTagLinksButKeepsTags()
+    public async Task Remove_DeletesTaskAndTagLinksButKeepsTagsAndUnlinksEvents()
     {
         var user = new User($"sub-{Guid.NewGuid()}", "tasks-delete@example.com", "Db User");
         var client = new Client(user.Id, "Acme", null, null);
@@ -146,6 +146,9 @@ public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory fac
         var web = new Tag(user.Id, "Web");
         var task = new ProjectTask(project.Stages.Single().Id, "Wireframes", null, null, null, false, null);
         task.AddTag(web);
+        var start = new DateTime(2027, 1, 10, 13, 0, 0, DateTimeKind.Utc);
+        var calendarEvent = new CalendarEvent(
+            user.Id, "Entrega", null, start, start.AddHours(1), false, new EventLink(EventLinkType.Task, task.Id));
 
         using (var scope = factory.Services.CreateScope())
         {
@@ -154,6 +157,7 @@ public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory fac
             db.Clients.Add(client);
             db.Projects.Add(project);
             db.Tasks.Add(task);
+            db.Events.Add(calendarEvent);
             await db.SaveChangesAsync();
         }
 
@@ -176,6 +180,9 @@ public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory fac
                 Assert.False(await db.Tasks.AnyAsync(t => t.Id == task.Id));
                 Assert.False(await db.TaskTags.AnyAsync(tt => tt.TaskId == task.Id));
                 Assert.True(await db.Tags.AnyAsync(t => t.Id == web.Id));
+
+                var unlinked = await db.Events.SingleAsync(e => e.Id == calendarEvent.Id);
+                Assert.Null(unlinked.TaskId);
             }
         }
         finally

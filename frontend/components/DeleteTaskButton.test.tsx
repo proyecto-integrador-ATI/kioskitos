@@ -29,6 +29,7 @@ describe("DeleteTaskButton", () => {
     await open();
 
     expect(screen.getByRole("dialog", { name: "¿Eliminar la tarea «Wireframes»?" })).toBeInTheDocument();
+    expect(screen.getByText(/Sus eventos no se eliminan: quedan sin tarea\./)).toBeInTheDocument();
     expect(apiFetch).not.toHaveBeenCalled();
   });
 

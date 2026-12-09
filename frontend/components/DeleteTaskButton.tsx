@@ -61,7 +61,7 @@ export function DeleteTaskButton({ projectId, taskId, taskName, onDeleted }: Pro
         <div className="contents" onKeyDown={(e) => e.key === "Escape" && e.stopPropagation()}>
           <ConfirmDeleteModal
             title={`¿Eliminar la tarea «${taskName}»?`}
-            description="Se quitarán también sus etiquetas de la tarea. Esta acción no se puede deshacer."
+            description="Se quitarán también sus etiquetas. Sus eventos no se eliminan: quedan sin tarea. Esta acción no se puede deshacer."
             busy={deleting}
             error={error}
             onConfirm={confirm}
