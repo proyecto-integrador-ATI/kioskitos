@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -133,6 +133,31 @@ describe("StagePage", () => {
     expect(await screen.findByText("Eliminamos la tarea «Landing».")).toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Detalle de la tarea" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Landing" })).not.toBeInTheDocument();
+  });
+
+  it("closes only the delete confirmation on Escape, and keeps it while deleting", async () => {
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === "DELETE") return new Promise(() => {});
+      if (path.includes("/stages/s2/tasks")) return Promise.resolve([LANDING]);
+      if (path.includes("/tasks/t1")) return Promise.resolve(LANDING_DETAIL);
+      return Promise.resolve(PROJECT);
+    });
+    render(<StagePage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Landing" }));
+    const panel = within(await screen.findByRole("complementary", { name: "Detalle de la tarea" }));
+    await userEvent.click(await panel.findByRole("button", { name: "Eliminar tarea" }));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Detalle de la tarea" })).toBeInTheDocument();
+
+    await userEvent.click(panel.getByRole("button", { name: "Eliminar tarea" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sí, eliminar" }));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Detalle de la tarea" })).toBeInTheDocument();
   });
 
   it("shows an error when the stage is not in the project", async () => {

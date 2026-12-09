@@ -57,14 +57,17 @@ export function DeleteTaskButton({ projectId, taskId, taskName, onDeleted }: Pro
       </Button>
 
       {open && (
-        <ConfirmDeleteModal
-          title={`¿Eliminar la tarea «${taskName}»?`}
-          description="Se quitarán también sus etiquetas de la tarea. Esta acción no se puede deshacer."
-          busy={deleting}
-          error={error}
-          onConfirm={confirm}
-          onClose={close}
-        />
+        // The dialog already handles Escape; stop it here so the task panel around it does not close too.
+        <div className="contents" onKeyDown={(e) => e.key === "Escape" && e.stopPropagation()}>
+          <ConfirmDeleteModal
+            title={`¿Eliminar la tarea «${taskName}»?`}
+            description="Se quitarán también sus etiquetas de la tarea. Esta acción no se puede deshacer."
+            busy={deleting}
+            error={error}
+            onConfirm={confirm}
+            onClose={close}
+          />
+        </div>
       )}
     </>
   );
