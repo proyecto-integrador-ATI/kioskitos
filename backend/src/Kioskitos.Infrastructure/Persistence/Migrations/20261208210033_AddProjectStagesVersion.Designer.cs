@@ -308,9 +308,10 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ProjectId");
-
                     b.HasIndex("StageNameId");
+
+                    b.HasIndex("ProjectId", "StageNameId")
+                        .IsUnique();
 
                     b.ToTable("stages", (string)null);
                 });
