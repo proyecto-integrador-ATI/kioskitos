@@ -110,11 +110,8 @@ function ProjectDetail() {
     );
   }
 
-  function onTaskCreated(task: ProjectTask) {
-    setCreating(null);
-    setNotice(`Creamos la tarea «${task.name}».`);
-    setReloadKey((k) => k + 1);
-    // Only the count of the task's stage changes, so it is bumped here instead of reloading the project.
+  // Only the count of the task's stage changes, so it is updated here instead of reloading the project.
+  function changeTaskCount(stageId: string | null, delta: number) {
     setState((current) =>
       current.kind === "loaded"
         ? {
@@ -122,12 +119,28 @@ function ProjectDetail() {
             project: {
               ...current.project,
               stages: current.project.stages.map((s) =>
-                s.id === task.stageId ? { ...s, taskCount: s.taskCount + 1 } : s,
+                s.id === stageId ? { ...s, taskCount: s.taskCount + delta } : s,
               ),
             },
           }
         : current,
     );
+  }
+
+  function onTaskCreated(task: ProjectTask) {
+    setCreating(null);
+    setNotice(`Creamos la tarea «${task.name}».`);
+    setReloadKey((k) => k + 1);
+    changeTaskCount(task.stageId, 1);
+  }
+
+  function onTaskDeleted(task: ProjectTask) {
+    setOpenTaskId(null);
+    setNotice(`Eliminamos la tarea «${task.name}».`);
+    setReloadKey((k) => k + 1);
+    changeTaskCount(task.stageId, -1);
+    // Its events stay, unlinked, so they leave the project's list.
+    setEventsKey((k) => k + 1);
   }
 
   function startAddingStage() {
@@ -239,6 +252,7 @@ function ProjectDetail() {
             taskId={openTaskId}
             context={[clientName, project.name].filter(Boolean).join(" · ")}
             onClose={() => setOpenTaskId(null)}
+            onDeleted={onTaskDeleted}
             onStatusChanged={() => setReloadKey((k) => k + 1)}
           />
         )

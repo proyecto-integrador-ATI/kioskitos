@@ -16,6 +16,7 @@ import { TasksSection } from "../../../../../components/TasksSection";
 import { ScheduleEventButton } from "../../../../../components/ScheduleEventButton";
 import { ApiError } from "../../../../../services/apiError";
 import { getToken } from "../../../../../services/auth";
+import { takeNotice } from "../../../../../services/notice";
 import {
   getProject,
   stageDetails,
@@ -89,6 +90,8 @@ function StageDetail() {
             ? { kind: "loaded", project, stage }
             : { kind: "error", message: "La etapa no existe." },
         );
+        // Left by the task page after deleting a task; null on any other visit.
+        setNotice(takeNotice());
       })
       .catch((e) => {
         if (!current) return;
@@ -105,20 +108,33 @@ function StageDetail() {
     };
   }, [id, stageId, router]);
 
-  function onTaskCreated(task: ProjectTask) {
-    setCreating(false);
-    setNotice(`Creamos la tarea «${task.name}».`);
-    setReloadKey((k) => k + 1);
-    // The dialog lets the user pick another stage, so the count of the task's own stage is bumped.
+  function changeTaskCount(stageId: string | null, delta: number) {
     setState((current) => {
       if (current.kind !== "loaded") return current;
-      const bump = (s: Stage) => (s.id === task.stageId ? { ...s, taskCount: s.taskCount + 1 } : s);
+      const bump = (s: Stage) => (s.id === stageId ? { ...s, taskCount: s.taskCount + delta } : s);
       return {
         kind: "loaded",
         project: { ...current.project, stages: current.project.stages.map(bump) },
         stage: bump(current.stage),
       };
     });
+  }
+
+  function onTaskCreated(task: ProjectTask) {
+    setCreating(false);
+    setNotice(`Creamos la tarea «${task.name}».`);
+    setReloadKey((k) => k + 1);
+    // The dialog lets the user pick another stage, so the count of the task's own stage is bumped.
+    changeTaskCount(task.stageId, 1);
+  }
+
+  function onTaskDeleted(task: ProjectTask) {
+    setOpenTaskId(null);
+    setNotice(`Eliminamos la tarea «${task.name}».`);
+    setReloadKey((k) => k + 1);
+    changeTaskCount(task.stageId, -1);
+    // Its events stay, unlinked, so they leave the stage's list.
+    setEventsKey((k) => k + 1);
   }
 
   /** Saves the edited stage; returns the message to show in the dialog when it fails. */
@@ -168,6 +184,7 @@ function StageDetail() {
             taskId={openTaskId}
             context={`${project.name} · ${stage.name}`}
             onClose={() => setOpenTaskId(null)}
+            onDeleted={onTaskDeleted}
             onStatusChanged={() => setReloadKey((k) => k + 1)}
           />
         )

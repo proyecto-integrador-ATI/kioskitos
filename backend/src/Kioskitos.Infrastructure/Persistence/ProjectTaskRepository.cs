@@ -24,6 +24,8 @@ public sealed class ProjectTaskRepository(AppDbContext db) : IProjectTaskReposit
         Guid userId, Guid stageId, ProjectStatus? status, CancellationToken ct) =>
         await WithStatus(OwnedBy(userId).Where(t => t.StageId == stageId), status).ToListAsync(ct);
 
+    public void Remove(ProjectTask task) => db.Tasks.Remove(task);
+
     public Task SaveChangesAsync(CancellationToken ct) =>
         db.SaveChangesAsync(ct);
 

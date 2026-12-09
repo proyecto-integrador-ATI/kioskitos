@@ -232,6 +232,44 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
         Assert.Equal(12.5m, saved.EstimatedHours);
     }
 
+    [Fact]
+    public async Task Delete_WithoutJwt_ReturnsUnauthorized()
+    {
+        var response = await _factory.CreateClient().DeleteAsync(
+            $"/api/projects/{Guid.NewGuid()}/tasks/{Guid.NewGuid()}");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_ReturnsNoContentAndRemovesTheTask()
+    {
+        var project = SeedProject(_user.Id);
+        var task = await SeedTaskAsync(project.Stages.Single(), "Wireframes", ProjectStatus.Planning);
+        var client = CreateClient(_user);
+
+        var response = await client.DeleteAsync($"/api/projects/{project.Id}/tasks/{task.Id}");
+        var get = await client.GetAsync($"/api/projects/{project.Id}/tasks/{task.Id}");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, get.StatusCode);
+        Assert.DoesNotContain(task, _tasks.Saved);
+    }
+
+    [Fact]
+    public async Task Delete_OfAnotherUsersTask_ReturnsNotFoundAndKeepsIt()
+    {
+        var project = SeedProject(_otherUser.Id);
+        var task = await SeedTaskAsync(project.Stages.Single(), "Wireframes", ProjectStatus.Planning);
+
+        var response = await CreateClient(_user).DeleteAsync($"/api/projects/{project.Id}/tasks/{task.Id}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("task_not_found", problem.GetProperty("errorCode").GetString());
+        Assert.Contains(task, _tasks.Saved);
+    }
+
     private Project SeedProject(Guid userId, params string[] stageNames)
     {
         var project = new Project(userId, Guid.NewGuid(), "Website", null, null, null,

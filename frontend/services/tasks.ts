@@ -118,6 +118,12 @@ export const updateTask = (projectId: string, taskId: string, input: UpdateTaskI
     body: JSON.stringify(input),
   });
 
+export const deleteTask = (projectId: string, taskId: string) =>
+  apiFetch<void>(`/api/projects/${projectId}/tasks/${taskId}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
+
 /** Changes only the status, for the quick selector of the lists. */
 export const changeTaskStatus = (projectId: string, taskId: string, status: ProjectStatus) =>
   apiFetch<ProjectTask>(`/api/projects/${projectId}/tasks/${taskId}/status`, {
