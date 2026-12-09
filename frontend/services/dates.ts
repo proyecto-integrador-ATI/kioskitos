@@ -25,9 +25,19 @@ export function todayIso(now = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-function addDays(date: string, days: number): string {
+/** "2026-12-31" + 1 → "2027-01-01". */
+export function addDays(date: string, days: number): string {
   const { year, month, day } = parts(date);
   return todayIso(new Date(year, month - 1, day + days));
+}
+
+/** Days from one date to another: "2026-12-12" → "2026-12-10" is -2. */
+export function daysBetween(from: string, to: string): number {
+  const utc = (date: string) => {
+    const { year, month, day } = parts(date);
+    return Date.UTC(year, month - 1, day);
+  };
+  return Math.round((utc(to) - utc(from)) / (24 * 60 * 60 * 1000));
 }
 
 /** Heading of the "Hoy" screen: "Jueves 3 de diciembre". */

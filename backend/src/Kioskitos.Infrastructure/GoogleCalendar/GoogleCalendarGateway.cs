@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Net;
+using Google;
 using Google.Apis.Auth.OAuth2;
 using Google.Apis.Auth.OAuth2.Flows;
 using Google.Apis.Auth.OAuth2.Responses;
@@ -7,10 +10,13 @@ using Kioskitos.Application.GoogleCalendar;
 using Kioskitos.Infrastructure.Auth;
 using Microsoft.Extensions.Options;
 using GoogleCalendarModel = Google.Apis.Calendar.v3.Data.Calendar;
+using GoogleEvent = Google.Apis.Calendar.v3.Data.Event;
+using GoogleEventDateTime = Google.Apis.Calendar.v3.Data.EventDateTime;
 
 namespace Kioskitos.Infrastructure.GoogleCalendar;
 
-public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options) : IGoogleCalendarGateway
+public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options)
+    : IGoogleCalendarGateway, IGoogleCalendarEventGateway
 {
     // With Google Identity Services in popup mode, the redirect_uri for the exchange is "postmessage".
     private const string PopupRedirectUri = "postmessage";
@@ -41,13 +47,7 @@ public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options) : IGo
     public async Task<string> CreateCalendarAsync(string refreshToken, string name, CancellationToken ct)
     {
         using var flow = CreateFlow();
-        var credential = new UserCredential(flow, FlowUserId, new TokenResponse { RefreshToken = refreshToken });
-
-        using var calendarService = new CalendarService(new BaseClientService.Initializer
-        {
-            HttpClientInitializer = credential,
-            ApplicationName = "Kioskitos"
-        });
+        using var calendarService = CreateCalendarService(flow, refreshToken);
 
         var created = await calendarService.Calendars
             .Insert(new GoogleCalendarModel { Summary = name, TimeZone = TimeZone })
@@ -55,6 +55,77 @@ public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options) : IGo
 
         return created.Id;
     }
+
+    public async Task<GoogleEventInsertResult> InsertEventAsync(
+        string refreshToken, GoogleEventData data, CancellationToken ct)
+    {
+        try
+        {
+            using var flow = CreateFlow();
+            using var calendarService = CreateCalendarService(flow, refreshToken);
+
+            var created = await calendarService.Events
+                .Insert(ToGoogleEvent(data), data.CalendarId)
+                .ExecuteAsync(ct);
+
+            return GoogleEventInsertResult.Created(created.Id);
+        }
+        catch (TokenResponseException ex)
+        {
+            // The access token is refreshed on demand: only invalid_grant means the refresh token was
+            // revoked or expired. Other token errors (e.g. a Google outage) are temporary.
+            return GoogleEventInsertResult.Failed(ex.Error?.Error == "invalid_grant"
+                ? GoogleEventInsertStatus.AuthorizationRevoked
+                : GoogleEventInsertStatus.Unavailable);
+        }
+        catch (GoogleApiException ex)
+        {
+            return ex.HttpStatusCode switch
+            {
+                // An earlier attempt already created it: the id is ours, so the event is in Google.
+                HttpStatusCode.Conflict => GoogleEventInsertResult.Created(data.EventId),
+                HttpStatusCode.NotFound => GoogleEventInsertResult.Failed(GoogleEventInsertStatus.CalendarNotFound),
+                HttpStatusCode.Unauthorized => GoogleEventInsertResult.Failed(GoogleEventInsertStatus.AuthorizationRevoked),
+                // 403 is also used for rate limits, which are temporary and need no new authorization.
+                HttpStatusCode.Forbidden when !IsRateLimit(ex) =>
+                    GoogleEventInsertResult.Failed(GoogleEventInsertStatus.AuthorizationRevoked),
+                _ => GoogleEventInsertResult.Failed(GoogleEventInsertStatus.Unavailable)
+            };
+        }
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            // No network, or an HttpClient timeout (not a cancelled request).
+            return GoogleEventInsertResult.Failed(GoogleEventInsertStatus.Unavailable);
+        }
+    }
+
+    private static bool IsRateLimit(GoogleApiException ex) =>
+        ex.Error?.Errors?.Any(e => e.Reason?.Contains("RateLimit", StringComparison.OrdinalIgnoreCase) == true) == true;
+
+    private static GoogleEvent ToGoogleEvent(GoogleEventData data) => new()
+    {
+        Id = data.EventId,
+        Summary = data.Summary,
+        Description = data.Description,
+        Start = ToGoogleDateTime(data.StartsAt, data.IsAllDay),
+        End = ToGoogleDateTime(data.EndsAt, data.IsAllDay)
+    };
+
+    // All-day events travel as dates; timed ones as UTC instants shown in the user's time zone.
+    private static GoogleEventDateTime ToGoogleDateTime(DateTime value, bool isAllDay) => isAllDay
+        ? new GoogleEventDateTime { Date = value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }
+        : new GoogleEventDateTime
+        {
+            DateTimeDateTimeOffset = new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc)),
+            TimeZone = TimeZone
+        };
+
+    private static CalendarService CreateCalendarService(GoogleAuthorizationCodeFlow flow, string refreshToken) =>
+        new(new BaseClientService.Initializer
+        {
+            HttpClientInitializer = new UserCredential(flow, FlowUserId, new TokenResponse { RefreshToken = refreshToken }),
+            ApplicationName = "Kioskitos"
+        });
 
     private GoogleAuthorizationCodeFlow CreateFlow() => new(new GoogleAuthorizationCodeFlow.Initializer
     {

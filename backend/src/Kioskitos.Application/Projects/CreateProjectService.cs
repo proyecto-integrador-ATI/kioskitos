@@ -63,7 +63,8 @@ public sealed class CreateProjectService(
             await projects.SaveChangesAsync(ct);
         }
 
-        return CreateProjectResult.Success(project.ToDto());
+        // A new project has no tasks yet.
+        return CreateProjectResult.Success(project.ToDto(new Dictionary<Guid, int>()));
     }
 
     /// <summary>Creates the project with its tags and stages and adds everything to the unit of work, without saving.</summary>

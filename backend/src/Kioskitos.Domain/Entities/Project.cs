@@ -22,6 +22,13 @@ public sealed class Project
     public DateTime? UpdatedAt { get; private set; }
     public DateOnly? DueDate { get; private set; }
 
+    /// <summary>
+    /// Bumped each time a stage is added or removed. Persisted as a concurrency token, so two
+    /// requests that read the same stage list cannot both save positions computed from it: the
+    /// second save fails and the service starts over from a fresh load.
+    /// </summary>
+    public int StagesVersion { get; private set; }
+
     public IReadOnlyCollection<ProjectTag> Tags => _tags.AsReadOnly();
     public IReadOnlyCollection<Stage> Stages => _stages.AsReadOnly();
 
@@ -103,6 +110,68 @@ public sealed class Project
 
         var stage = Stage.CreateNamed(Id, stageName, _stages.Count, details ?? StageDetails.Empty);
         _stages.Add(stage);
+        StagesVersion++;
+        return stage;
+    }
+
+    /// <summary>
+    /// Replaces the type and details of one of the named stages. The generic stage of a project
+    /// without stages cannot be edited. The new type must be of the same user and cannot be used
+    /// by another stage of the project; keeping the current type is allowed.
+    /// </summary>
+    public Stage UpdateStage(Guid stageId, StageName stageName, StageDetails details)
+    {
+        ArgumentNullException.ThrowIfNull(stageName);
+        ArgumentNullException.ThrowIfNull(details);
+
+        var stage = _stages.FirstOrDefault(s => s.Id == stageId)
+            ?? throw new ArgumentException("The project has no stage with that id.", nameof(stageId));
+
+        if (stage.IsGeneric)
+        {
+            throw new InvalidOperationException("The generic stage cannot be edited.");
+        }
+
+        if (stageName.UserId != UserId)
+        {
+            throw new InvalidOperationException("The stage name belongs to another user.");
+        }
+
+        if (_stages.Any(s => s.Id != stageId && s.StageNameId == stageName.Id))
+        {
+            throw new InvalidOperationException("The project already has a stage with that name.");
+        }
+
+        stage.Update(stageName, details);
+        return stage;
+    }
+
+    /// <summary>
+    /// Removes one of the named stages; its tasks go with it through the database cascade.
+    /// The generic stage of a project without stages cannot be removed. The remaining stages
+    /// are renumbered so positions stay contiguous, because <see cref="AddStage"/> places a
+    /// new stage at the current stage count.
+    /// </summary>
+    public Stage RemoveStage(Guid stageId)
+    {
+        var stage = _stages.FirstOrDefault(s => s.Id == stageId)
+            ?? throw new ArgumentException("The project has no stage with that id.", nameof(stageId));
+
+        if (stage.IsGeneric)
+        {
+            throw new InvalidOperationException("The generic stage cannot be removed.");
+        }
+
+        _stages.Remove(stage);
+
+        // Ordered by the current position because EF does not guarantee the load order of the list.
+        var position = 0;
+        foreach (var remaining in _stages.OrderBy(s => s.Position).ToList())
+        {
+            remaining.MoveTo(position++);
+        }
+
+        StagesVersion++;
         return stage;
     }
 

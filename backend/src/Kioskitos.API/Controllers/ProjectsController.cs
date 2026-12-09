@@ -12,11 +12,15 @@ public sealed class ProjectsController(
     CreateProjectService createService,
     UpdateProjectService updateService,
     ProjectQueryService queryService,
-    AddStageService addStageService) : ControllerBase
+    AddStageService addStageService,
+    UpdateStageService updateStageService,
+    DeleteStageService deleteStageService) : ControllerBase
 {
     private const string CreateProjectTitle = "Could not create the project";
     private const string UpdateProjectTitle = "Could not update the project";
     private const string AddStageTitle = "Could not add the stage";
+    private const string UpdateStageTitle = "Could not update the stage";
+    private const string DeleteStageTitle = "Could not delete the stage";
 
     [HttpPost]
     public async Task<ActionResult<ProjectDto>> Create(CreateProjectRequest request, CancellationToken ct)
@@ -98,6 +102,84 @@ public sealed class ProjectsController(
                 AddStageTitle,
                 "invalid_data",
                 "The stage data is invalid. Check the stage type, the description length, the status and the estimated hours."))
+        };
+    }
+
+    [HttpPut("{id:guid}/stages/{stageId:guid}")]
+    public async Task<ActionResult<StageDto>> UpdateStage(
+        Guid id, Guid stageId, StageRequest request, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await updateStageService.UpdateAsync(
+            userId, new UpdateStageCommand(id, stageId, request.ToInput()), ct);
+
+        if (result.Succeeded)
+        {
+            return Ok(result.Stage);
+        }
+
+        return result.Error switch
+        {
+            UpdateStageError.ProjectNotFound => NotFound(ProjectProblem(
+                StatusCodes.Status404NotFound,
+                UpdateStageTitle,
+                "project_not_found",
+                "The project does not exist.")),
+            UpdateStageError.StageNotFound => NotFound(ProjectProblem(
+                StatusCodes.Status404NotFound,
+                UpdateStageTitle,
+                "stage_not_found",
+                "The stage does not exist in the project.")),
+            UpdateStageError.GenericStage => Conflict(ProjectProblem(
+                StatusCodes.Status409Conflict,
+                UpdateStageTitle,
+                "generic_stage",
+                "The generic stage of a project without stages cannot be edited.")),
+            UpdateStageError.StageAlreadyExists => Conflict(ProjectProblem(
+                StatusCodes.Status409Conflict,
+                UpdateStageTitle,
+                "stage_already_exists",
+                "The project already has another stage of that type.")),
+            _ => BadRequest(ProjectProblem(
+                StatusCodes.Status400BadRequest,
+                UpdateStageTitle,
+                "invalid_data",
+                "The stage data is invalid. Check the stage type, the description length, the status and the estimated hours."))
+        };
+    }
+
+    [HttpDelete("{id:guid}/stages/{stageId:guid}")]
+    public async Task<IActionResult> DeleteStage(Guid id, Guid stageId, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await deleteStageService.DeleteAsync(userId, id, stageId, ct);
+
+        return result.Error switch
+        {
+            null => NoContent(),
+            DeleteStageError.ProjectNotFound => NotFound(ProjectProblem(
+                StatusCodes.Status404NotFound,
+                DeleteStageTitle,
+                "project_not_found",
+                "The project does not exist.")),
+            DeleteStageError.StageNotFound => NotFound(ProjectProblem(
+                StatusCodes.Status404NotFound,
+                DeleteStageTitle,
+                "stage_not_found",
+                "The stage does not exist in the project.")),
+            _ => Conflict(ProjectProblem(
+                StatusCodes.Status409Conflict,
+                DeleteStageTitle,
+                "generic_stage",
+                "The generic stage of a project without stages cannot be deleted."))
         };
     }
 

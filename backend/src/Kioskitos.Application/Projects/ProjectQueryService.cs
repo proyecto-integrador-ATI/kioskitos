@@ -8,7 +8,12 @@ public sealed class ProjectQueryService(
     public async Task<ProjectDto?> GetByIdAsync(Guid userId, Guid projectId, CancellationToken ct)
     {
         var project = await projects.GetByIdAsync(userId, projectId, ct);
-        return project?.ToDto();
+        if (project is null)
+        {
+            return null;
+        }
+
+        return project.ToDto(await projects.CountTasksByStageAsync(project.Id, ct));
     }
 
     /// <summary>

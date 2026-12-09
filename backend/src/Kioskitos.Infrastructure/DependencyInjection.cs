@@ -13,6 +13,7 @@ using Kioskitos.Application.Projects;
 using Kioskitos.Application.StageNames;
 using Kioskitos.Application.Tags;
 using Kioskitos.Application.ProjectTasks;
+using Kioskitos.Application.Events;
 
 namespace Kioskitos.Infrastructure;
 
@@ -48,13 +49,17 @@ public static class DependencyInjection
 
         services.AddScoped<IGoogleCalendarConnectionRepository, GoogleCalendarConnectionRepository>();
         services.AddSingleton<ITokenProtector, DataProtectionTokenProtector>();
-        services.AddSingleton<IGoogleCalendarGateway, GoogleCalendarGateway>();
+        services.AddSingleton<GoogleCalendarGateway>();
+        services.AddSingleton<IGoogleCalendarGateway>(sp => sp.GetRequiredService<GoogleCalendarGateway>());
+        services.AddSingleton<IGoogleCalendarEventGateway>(sp => sp.GetRequiredService<GoogleCalendarGateway>());
         services.AddScoped<IClientRepository, ClientRepository>();
         services.AddScoped<IClientOwnershipChecker, ClientOwnershipChecker>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<ITagRepository, TagRepository>();
         services.AddScoped<IStageNameRepository, StageNameRepository>();
         services.AddScoped<IProjectTaskRepository, ProjectTaskRepository>();
+        services.AddScoped<ICalendarEventRepository, CalendarEventRepository>();
+        services.AddScoped<IEventLinkResolver, EventLinkResolver>();
 
         return services;
     }

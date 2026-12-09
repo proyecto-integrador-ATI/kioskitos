@@ -105,6 +105,21 @@ describe("EditProjectPage", () => {
     expect(push).toHaveBeenCalledWith("/projects/p1");
   });
 
+  it("saves a project with stages whose last stage was deleted", async () => {
+    // Deleting the last stage leaves hasStages=true with no stages; the stages are hidden here,
+    // so asking for one would block the save without a visible message.
+    mockApi({ get: () => Promise.resolve({ ...PROJECT, stages: [] }) });
+    render(<EditProjectPage />);
+
+    const name = await screen.findByLabelText("Nombre");
+    await userEvent.clear(name);
+    await userEvent.type(name, "App");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+    expect(JSON.parse(putCall()![1].body)).toMatchObject({ name: "App" });
+    expect(push).toHaveBeenCalledWith("/projects/p1");
+  });
+
   it("does not save without a name", async () => {
     mockApi();
     render(<EditProjectPage />);

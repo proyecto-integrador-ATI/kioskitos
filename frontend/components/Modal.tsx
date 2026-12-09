@@ -26,14 +26,15 @@ export function Modal({ title, onClose, busy = false, children }: ModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-6"
+      // items-start + my-auto: centered when it fits, scrollable from the top when it does not.
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-6"
       onKeyDown={(e) => e.key === "Escape" && close()}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex w-full max-w-[520px] flex-col gap-6 rounded-[10px] bg-cream p-6 text-green"
+        className="my-auto flex w-full max-w-[520px] flex-col gap-6 rounded-[10px] bg-cream p-6 text-green"
       >
         <div className="flex items-center gap-3">
           <h2 id={titleId} className="min-w-0 flex-1 text-special-header">

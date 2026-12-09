@@ -2,8 +2,8 @@ import Link from "next/link";
 import { Icon, type IconName } from "./Icon";
 import { Logo } from "./Logo";
 
-/** Figma Sidebar "Active" variants. Planificación, Tiempo and Antecedentes are added when they exist. */
-export type SidebarSection = "Hoy" | "Proyectos" | "Clientes" | "Mi cuenta";
+/** Figma Sidebar "Active" variants. Tiempo and Antecedentes are added when they exist. */
+export type SidebarSection = "Hoy" | "Planificación" | "Proyectos" | "Clientes" | "Mi cuenta";
 
 type NavItemProps = {
   href: string;
@@ -30,6 +30,7 @@ export function NavItem({ href, icon, label, selected }: NavItemProps) {
 
 const MAIN_ITEMS: { href: string; icon: IconName; label: SidebarSection }[] = [
   { href: "/home", icon: "sun", label: "Hoy" },
+  { href: "/planning", icon: "calendar", label: "Planificación" },
   { href: "/projects", icon: "folder", label: "Proyectos" },
   { href: "/clients", icon: "users", label: "Clientes" },
 ];

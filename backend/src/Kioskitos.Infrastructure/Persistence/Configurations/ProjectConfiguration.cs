@@ -38,6 +38,9 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
             .HasMaxLength(StatusMaxLength)
             .IsRequired();
 
+        // Checked on every UPDATE of the project row: see Project.StagesVersion.
+        builder.Property(p => p.StagesVersion).IsConcurrencyToken();
+
         builder.HasMany(p => p.Stages)
             .WithOne()
             .HasForeignKey(s => s.ProjectId)

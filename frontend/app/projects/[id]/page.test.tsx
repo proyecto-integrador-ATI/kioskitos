@@ -48,6 +48,7 @@ const stage = (overrides: Record<string, unknown>) => ({
   estimatedHours: null,
   dueDate: null,
   hasDeliverable: false,
+  taskCount: 0,
   ...overrides,
 });
 
@@ -74,16 +75,18 @@ type Handlers = {
   post?: () => Promise<unknown>;
   put?: (body: Record<string, unknown>) => Promise<unknown>;
   tasks?: unknown[];
+  events?: unknown[];
 };
 
 /**
  * Answers by URL: the project, its client, its tasks, a task detail and the stage names.
  * Every POST goes to `post` and every PUT to `put`.
  */
-function mockApi(project: object, { post = () => new Promise(() => {}), put, tasks = [] }: Handlers = {}) {
+function mockApi(project: object, { post = () => new Promise(() => {}), put, tasks = [], events = [] }: Handlers = {}) {
   apiFetch.mockImplementation((url: string, init?: RequestInit) => {
     if (init?.method === "POST") return post();
     if (init?.method === "PUT") return put ? put(JSON.parse(String(init.body))) : new Promise(() => {});
+    if (url.startsWith("/api/events")) return Promise.resolve(events);
     if (url === "/api/stage-names") return Promise.resolve([{ id: "n1", name: "Diseño" }]);
     if (url === "/api/clients/c1") return Promise.resolve({ id: "c1", name: "Acme", contacts: [] });
     if (url.startsWith("/api/projects/p1/tasks/")) return Promise.resolve({ ...TASK, description: null, comments: null });
@@ -148,6 +151,35 @@ describe("ProjectPage", () => {
     expect(tags.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Branding", "Web"]);
   });
 
+  it("shows the events of the project, its stages and tasks in the Eventos tab", async () => {
+    mockApi(PROJECT, {
+      events: [
+        {
+          id: "e1",
+          title: "Entrega de wireframes",
+          description: null,
+          startsAt: "2026-12-22T00:00:00Z",
+          endsAt: "2026-12-23T00:00:00Z",
+          isAllDay: true,
+          isDone: false,
+          link: { type: "Task", id: "t1", name: "Wireframes", projectId: "p1" },
+          syncStatus: "Synced",
+          syncError: null,
+          googleEventId: "g1",
+          createdAt: "2026-12-07T12:00:00Z",
+          updatedAt: "2026-12-07T12:00:00Z",
+        },
+      ],
+    });
+
+    render(<ProjectPage />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Eventos" }));
+
+    const card = await screen.findByRole("article", { name: "Entrega de wireframes" });
+    expect(within(card).getByRole("link", { name: "Wireframes" })).toHaveAttribute("href", "/projects/p1/tasks/t1");
+    expect(apiFetch).toHaveBeenCalledWith("/api/events?linkType=Project&linkId=p1", expect.anything());
+  });
+
   it("changes the project status from the badge", async () => {
     const put = vi.fn((body: Record<string, unknown>) => Promise.resolve({ ...PROJECT, status: body.status }));
     mockApi(PROJECT, { put });
@@ -184,7 +216,15 @@ describe("ProjectPage", () => {
       ...PROJECT,
       hasStages: true,
       stages: [
-        stage({ id: "s1", name: "Diseño", status: "Finished", estimatedHours: 12.5, dueDate: "2027-03-01", hasDeliverable: true }),
+        stage({
+          id: "s1",
+          name: "Diseño",
+          status: "Finished",
+          estimatedHours: 12.5,
+          dueDate: "2027-03-01",
+          hasDeliverable: true,
+          taskCount: 2,
+        }),
         stage({ id: "s2", name: "Desarrollo", position: 1, status: "Planning" }),
       ],
     });
@@ -194,7 +234,8 @@ describe("ProjectPage", () => {
     const headings = await screen.findAllByRole("heading", { level: 3 });
     expect(headings.map((h) => h.textContent)).toEqual(["Diseño", "Desarrollo"]);
     expect(screen.getByRole("link", { name: "Diseño" })).toHaveAttribute("href", "/projects/p1/stages/s1");
-    expect(screen.getByText("12,5 h estimadas · Entrega 1 mar · Con entregable")).toBeInTheDocument();
+    expect(screen.getByText("2 tareas · 12,5 h estimadas · Entrega 1 mar · Con entregable")).toBeInTheDocument();
+    expect(screen.getByText("0 tareas")).toBeInTheDocument();
   });
 
   it("shows the project's tasks as post-its and opens one in the side panel", async () => {
@@ -246,6 +287,37 @@ describe("ProjectPage", () => {
     expect(screen.queryByRole("button", { name: "Agregar etapa" })).not.toBeInTheDocument();
   });
 
+  it("shows an empty state with access to add a stage when a project with stages has none", async () => {
+    mockApi({ ...PROJECT, hasStages: true, stages: [] });
+
+    render(<ProjectPage />);
+
+    expect(await screen.findByText("Todavía no hay etapas.")).toBeInTheDocument();
+    expect(screen.queryByText("Todavía no hay tareas.")).not.toBeInTheDocument();
+    // The tasks are not requested: there is no stage to hold them.
+    expect(apiFetch).not.toHaveBeenCalledWith("/api/projects/p1/tasks", expect.anything());
+
+    await userEvent.click(screen.getByRole("button", { name: "Agregar etapa" }));
+    expect(screen.getByRole("dialog", { name: "Agregar etapa" })).toBeInTheDocument();
+  });
+
+  it("bumps the stage's task count when a task is created from the dialog", async () => {
+    mockApi(PROJECT_WITH_STAGES, {
+      post: () => Promise.resolve({ ...TASK, id: "t2", stageId: "s1", name: "Logo", status: "Planning" }),
+    });
+
+    render(<ProjectPage />);
+
+    expect(await screen.findByText("0 tareas")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Nueva tarea en Diseño" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Nueva tarea" }));
+    await userEvent.type(dialog.getByLabelText("Nombre"), "Logo");
+    await userEvent.click(dialog.getByRole("button", { name: "Crear tarea" }));
+
+    expect(await screen.findByText("1 tarea")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Creamos la tarea «Logo».");
+  });
+
   it("adds a stage from the dialog and shows it at the end", async () => {
     mockApi(PROJECT_WITH_STAGES, {
       post: () => Promise.resolve(stage({ id: "s2", name: "Desarrollo", position: 1, estimatedHours: 8 })),
@@ -269,7 +341,7 @@ describe("ProjectPage", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Agregamos la etapa «Desarrollo».");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Diseño", "Desarrollo"]);
-    expect(screen.getByText("8 h estimadas")).toBeInTheDocument();
+    expect(screen.getByText("0 tareas · 8 h estimadas")).toBeInTheDocument();
     expect(apiFetch).toHaveBeenCalledWith("/api/projects/p1/stages", expect.objectContaining({ method: "POST" }));
   });
 

@@ -16,6 +16,16 @@ internal sealed class InMemoryProjectRepository : IProjectRepository
     /// <summary>When true, the next TrySaveChangesAsync fails as if another request had just saved the same tag.</summary>
     public bool FailNextSaveWithNameConflict { get; set; }
 
+    /// <summary>
+    /// When true, the next TrySaveChangesAsync fails as if another request had changed the
+    /// project's stages since it was loaded (a stale Project.StagesVersion).
+    /// </summary>
+    public bool FailNextSaveWithConcurrencyConflict
+    {
+        get => FailNextSaveWithNameConflict;
+        set => FailNextSaveWithNameConflict = value;
+    }
+
     public Task AddAsync(Project project, CancellationToken ct)
     {
         _pending.Add(project);
@@ -49,6 +59,12 @@ internal sealed class InMemoryProjectRepository : IProjectRepository
                 .Where(p => p.UserId == userId && ClientNames.ContainsKey(p.ClientId))
                 .Select(p => new ProjectWithClientName(p, ClientNames[p.ClientId]))
                 .ToList());
+
+    /// <summary>Task counts returned by CountTasksByStageAsync, by stage id.</summary>
+    public Dictionary<Guid, int> TaskCounts { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, int>> CountTasksByStageAsync(Guid projectId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, int>>(TaskCounts);
 
     public Task SaveChangesAsync(CancellationToken ct)
     {
