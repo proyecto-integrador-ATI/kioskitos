@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "../../../../../services/apiError";
 import StagePage from "./page";
 
 const replace = vi.fn();
@@ -17,6 +18,19 @@ vi.mock("../../../../../services/api", () => ({
   apiFetch: (...args: unknown[]) => apiFetch(...args),
 }));
 
+const TASK = {
+  id: "t1",
+  stageId: "s2",
+  name: "Landing",
+  status: "Planning",
+  estimatedHours: null,
+  loggedHours: 0,
+  createdAt: "",
+  dueDate: null,
+  hasDeliverable: false,
+  tags: [],
+};
+
 const PROJECT = {
   id: "p1",
   clientId: "c1",
@@ -30,8 +44,8 @@ const PROJECT = {
   dueDate: null,
   tags: [],
   stages: [
-    { id: "s1", name: "Diseño", status: "Finished" },
-    { id: "s2", name: "Desarrollo", status: "InProgress" },
+    { id: "s1", name: "Diseño", status: "Finished", taskCount: 0 },
+    { id: "s2", name: "Desarrollo", status: "InProgress", estimatedHours: 6, taskCount: 1 },
   ],
 };
 
@@ -51,25 +65,13 @@ describe("StagePage", () => {
   it("shows the stage with its tasks and a link to create one in it", async () => {
     apiFetch
       .mockResolvedValueOnce(PROJECT)
-      .mockResolvedValueOnce([
-        {
-          id: "t1",
-          stageId: "s2",
-          name: "Landing",
-          status: "Planning",
-          estimatedHours: null,
-          loggedHours: 0,
-          createdAt: "",
-          dueDate: null,
-          hasDeliverable: false,
-          tags: [],
-        },
-      ]);
+      .mockResolvedValueOnce([TASK]);
 
     render(<StagePage />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Desarrollo" })).toBeInTheDocument();
     expect(screen.getByText("En curso", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("1 tarea · 6 h estimadas")).toBeInTheDocument();
     const breadcrumb = within(screen.getByRole("navigation", { name: "Ruta" }));
     expect(breadcrumb.getByRole("link", { name: "Website" })).toHaveAttribute("href", "/projects/p1");
     expect(await screen.findByRole("button", { name: "Landing" })).toBeInTheDocument();
@@ -80,6 +82,25 @@ describe("StagePage", () => {
     expect(dialog.getByLabelText("Etapa")).toHaveValue("s2");
   });
 
+  it("bumps the task count when a task is created in the stage", async () => {
+    apiFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return Promise.resolve({ ...TASK, id: "t2", name: "Footer" });
+      if (url === "/api/projects/p1") return Promise.resolve(PROJECT);
+      return Promise.resolve([TASK]);
+    });
+
+    render(<StagePage />);
+
+    expect(await screen.findByText("1 tarea · 6 h estimadas")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Nueva tarea" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Nueva tarea" }));
+    await userEvent.type(dialog.getByLabelText("Nombre"), "Footer");
+    await userEvent.click(dialog.getByRole("button", { name: "Crear tarea" }));
+
+    expect(await screen.findByText("2 tareas · 6 h estimadas")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Creamos la tarea «Footer».");
+  });
+
   it("shows an error when the stage is not in the project", async () => {
     params = { id: "p1", stageId: "unknown" };
     apiFetch.mockResolvedValueOnce(PROJECT);
@@ -87,5 +108,101 @@ describe("StagePage", () => {
     render(<StagePage />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("La etapa no existe.");
+  });
+  function mockApi(put: () => Promise<unknown> = () => Promise.reject(new Error("unexpected PUT"))) {
+    apiFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === "PUT") return put();
+      if (url === "/api/projects/p1") return Promise.resolve(PROJECT);
+      if (url === "/api/stage-names") return Promise.resolve([{ id: "n1", name: "Diseño" }, { id: "n2", name: "Desarrollo" }]);
+      return Promise.resolve([TASK]);
+    });
+  }
+
+  const putBody = () => JSON.parse(apiFetch.mock.calls.find(([, init]) => init?.method === "PUT")![1].body);
+
+  it("edits the stage from a dialog filled with its data and shows the changes", async () => {
+    mockApi(() =>
+      Promise.resolve({
+        id: "s2",
+        name: "Testing",
+        position: 1,
+        description: "Pruebas finales",
+        status: "InReview",
+        estimatedHours: 10,
+        dueDate: null,
+        hasDeliverable: false,
+        taskCount: 1,
+      }),
+    );
+
+    render(<StagePage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Editar etapa" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Editar etapa" }));
+    const type = dialog.getByRole("combobox", { name: "Tipo de etapa" });
+    expect(type).toHaveValue("Desarrollo");
+    expect(dialog.getByLabelText("Estado")).toHaveValue("InProgress");
+    expect(dialog.getByLabelText("Horas estimadas (opcional)")).toHaveValue("6");
+
+    // The type of the other stage cannot be picked.
+    await userEvent.clear(type);
+    expect(
+      await dialog.findByRole("option", { name: "Diseño (ya está en el proyecto)" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    await userEvent.type(type, "Testing");
+    await userEvent.click(dialog.getByRole("option", { name: "Crear «Testing»" }));
+    await userEvent.type(dialog.getByLabelText("Descripción (opcional)"), "Pruebas finales");
+    await userEvent.selectOptions(dialog.getByLabelText("Estado"), "InReview");
+    await userEvent.clear(dialog.getByLabelText("Horas estimadas (opcional)"));
+    await userEvent.type(dialog.getByLabelText("Horas estimadas (opcional)"), "10");
+    await userEvent.click(dialog.getByRole("button", { name: "Guardar cambios" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Guardamos los cambios de la etapa «Testing».");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Testing" })).toBeInTheDocument();
+    expect(screen.getByText("En revisión", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("1 tarea · 10 h estimadas")).toBeInTheDocument();
+    expect(screen.getByText("Pruebas finales")).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith(
+      "/api/projects/p1/stages/s2",
+      expect.objectContaining({ method: "PUT" }),
+    );
+    expect(putBody()).toEqual({
+      stageName: "Testing",
+      description: "Pruebas finales",
+      status: "InReview",
+      estimatedHours: 10,
+      hasDeliverable: false,
+    });
+  });
+
+  it("shows the backend error in the dialog and keeps what the user typed", async () => {
+    mockApi(() => Promise.reject(new ApiError(409, { status: 409, errorCode: "stage_already_exists" })));
+
+    render(<StagePage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Editar etapa" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Editar etapa" }));
+    await userEvent.type(dialog.getByLabelText("Descripción (opcional)"), "Nueva descripción");
+    await userEvent.click(dialog.getByRole("button", { name: "Guardar cambios" }));
+
+    expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "El proyecto ya tiene otra etapa de ese tipo. Elegí otro.",
+    );
+    expect(dialog.getByLabelText("Descripción (opcional)")).toHaveValue("Nueva descripción");
+    expect(screen.getByRole("heading", { level: 1, name: "Desarrollo" })).toBeInTheDocument();
+  });
+
+  it("closes the dialog without saving when the user cancels", async () => {
+    mockApi();
+
+    render(<StagePage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Editar etapa" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(apiFetch).not.toHaveBeenCalledWith("/api/projects/p1/stages/s2", expect.anything());
   });
 });

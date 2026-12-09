@@ -296,11 +296,15 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("ProjectId");
-
                     b.HasIndex("StageNameId");
+
+                    b.HasIndex("ProjectId", "StageNameId")
+                        .IsUnique();
 
                     b.ToTable("stages", (string)null);
                 });
@@ -402,7 +406,7 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("DataProtectionKeys", (string)null);
+                    b.ToTable("DataProtectionKeys");
                 });
 
             modelBuilder.Entity("Kioskitos.Domain.Entities.Client", b =>

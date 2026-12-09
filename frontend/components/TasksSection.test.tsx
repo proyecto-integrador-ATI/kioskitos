@@ -32,6 +32,7 @@ const stage = (overrides: Pick<Stage, "id" | "name" | "position">): Stage => ({
   estimatedHours: null,
   dueDate: null,
   hasDeliverable: false,
+  taskCount: 0,
   ...overrides,
 });
 

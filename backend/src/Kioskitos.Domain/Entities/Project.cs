@@ -107,6 +107,38 @@ public sealed class Project
     }
 
     /// <summary>
+    /// Replaces the type and details of one of the named stages. The generic stage of a project
+    /// without stages cannot be edited. The new type must be of the same user and cannot be used
+    /// by another stage of the project; keeping the current type is allowed.
+    /// </summary>
+    public Stage UpdateStage(Guid stageId, StageName stageName, StageDetails details)
+    {
+        ArgumentNullException.ThrowIfNull(stageName);
+        ArgumentNullException.ThrowIfNull(details);
+
+        var stage = _stages.FirstOrDefault(s => s.Id == stageId)
+            ?? throw new ArgumentException("The project has no stage with that id.", nameof(stageId));
+
+        if (stage.IsGeneric)
+        {
+            throw new InvalidOperationException("The generic stage cannot be edited.");
+        }
+
+        if (stageName.UserId != UserId)
+        {
+            throw new InvalidOperationException("The stage name belongs to another user.");
+        }
+
+        if (_stages.Any(s => s.Id != stageId && s.StageNameId == stageName.Id))
+        {
+            throw new InvalidOperationException("The project already has a stage with that name.");
+        }
+
+        stage.Update(stageName, details);
+        return stage;
+    }
+
+    /// <summary>
     /// Replaces the general data of the project. Stages are not touched, so the
     /// execution records hanging from them stay as they are.
     /// </summary>

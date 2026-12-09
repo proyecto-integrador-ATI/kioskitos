@@ -7,12 +7,41 @@ import { Button } from "../../../../../components/Button";
 import { LoadError, Loading, Notice } from "../../../../../components/Feedback";
 import { NewTaskModal } from "../../../../../components/NewTaskModal";
 import { PageHeader } from "../../../../../components/PageHeader";
+import { StageModal } from "../../../../../components/StageModal";
 import { StatusBadge } from "../../../../../components/StatusBadge";
 import { TaskPanel } from "../../../../../components/TaskPanel";
 import { TasksSection } from "../../../../../components/TasksSection";
 import { ApiError } from "../../../../../services/apiError";
 import { getToken } from "../../../../../services/auth";
-import { getProject, stageDetails, type Project, type Stage } from "../../../../../services/projects";
+import {
+  getProject,
+  stageDetails,
+  toStageInput,
+  updateStage,
+  type Project,
+  type Stage,
+  type StageInput,
+} from "../../../../../services/projects";
+import type { ProjectTask } from "../../../../../services/tasks";
+
+const UPDATE_STAGE_ERRORS: Record<string, string> = {
+  project_not_found: "El proyecto ya no existe.",
+  stage_not_found: "La etapa ya no existe.",
+  generic_stage: "Esta etapa no se puede editar.",
+  stage_already_exists: "El proyecto ya tiene otra etapa de ese tipo. Elegí otro.",
+  invalid_data: "Revisá los datos de la etapa.",
+};
+
+const UPDATE_STAGE_GENERIC_ERROR = "No pudimos guardar los cambios de la etapa. Probá de nuevo.";
+
+function updateStageErrorMessage(err: unknown) {
+  if (!(err instanceof ApiError)) return UPDATE_STAGE_GENERIC_ERROR;
+  const errorCode = err.problem?.errorCode;
+  if (errorCode && UPDATE_STAGE_ERRORS[errorCode]) return UPDATE_STAGE_ERRORS[errorCode];
+  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
+  if (err.status === 400) return UPDATE_STAGE_ERRORS.invalid_data;
+  return UPDATE_STAGE_GENERIC_ERROR;
+}
 
 type State =
   | { kind: "loading" }
@@ -24,6 +53,7 @@ function StageDetail() {
   const { id, stageId } = useParams<{ id: string; stageId: string }>();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -32,6 +62,7 @@ function StageDetail() {
   useLayoutEffect(
     () => () => {
       setCreating(false);
+      setEditing(false);
       setOpenTaskId(null);
       setNotice(null);
     },
@@ -70,6 +101,47 @@ function StageDetail() {
     };
   }, [id, stageId, router]);
 
+  function onTaskCreated(task: ProjectTask) {
+    setCreating(false);
+    setNotice(`Creamos la tarea «${task.name}».`);
+    setReloadKey((k) => k + 1);
+    // The dialog lets the user pick another stage, so the count of the task's own stage is bumped.
+    setState((current) => {
+      if (current.kind !== "loaded") return current;
+      const bump = (s: Stage) => (s.id === task.stageId ? { ...s, taskCount: s.taskCount + 1 } : s);
+      return {
+        kind: "loaded",
+        project: { ...current.project, stages: current.project.stages.map(bump) },
+        stage: bump(current.stage),
+      };
+    });
+  }
+
+  /** Saves the edited stage; returns the message to show in the dialog when it fails. */
+  async function saveStage(input: StageInput) {
+    let updated: Stage;
+    try {
+      updated = await updateStage(id, stageId, input);
+    } catch (err) {
+      return updateStageErrorMessage(err);
+    }
+    setEditing(false);
+    setNotice(`Guardamos los cambios de la etapa «${updated.name}».`);
+    // The position does not change, so replacing the stage in place keeps the project's order.
+    setState((current) =>
+      current.kind === "loaded"
+        ? {
+            kind: "loaded",
+            project: {
+              ...current.project,
+              stages: current.project.stages.map((s) => (s.id === updated.id ? updated : s)),
+            },
+            stage: updated,
+          }
+        : current,
+    );
+  }
+
   if (state.kind !== "loaded") {
     return (
       <AppShell active="Proyectos">
@@ -107,9 +179,14 @@ function StageDetail() {
         badge={<StatusBadge status={stage.status} />}
         subtitle={details.length > 0 ? details.join(" · ") : undefined}
         actions={
-          <Button icon="plus" onClick={() => setCreating(true)}>
-            Nueva tarea
-          </Button>
+          <>
+            <Button variant="secondary" onClick={() => setEditing(true)}>
+              Editar etapa
+            </Button>
+            <Button icon="plus" onClick={() => setCreating(true)}>
+              Nueva tarea
+            </Button>
+          </>
         }
       />
 
@@ -126,6 +203,16 @@ function StageDetail() {
         reloadKey={reloadKey}
       />
 
+      {editing && (
+        <StageModal
+          stage={toStageInput(stage)}
+          // Its own type can be kept; the ones of the other stages cannot be picked.
+          unavailableStageNames={project.stages.filter((s) => s.id !== stage.id).map((s) => s.name)}
+          onSave={saveStage}
+          onClose={() => setEditing(false)}
+        />
+      )}
+
       {creating && (
         <NewTaskModal
           projects={[{ id: project.id, name: project.name }]}
@@ -133,11 +220,7 @@ function StageDetail() {
           defaultStageId={stage.id}
           stages={project.stages}
           onClose={() => setCreating(false)}
-          onCreated={(task) => {
-            setCreating(false);
-            setNotice(`Creamos la tarea «${task.name}».`);
-            setReloadKey((k) => k + 1);
-          }}
+          onCreated={onTaskCreated}
         />
       )}
     </AppShell>
