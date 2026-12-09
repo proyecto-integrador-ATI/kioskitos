@@ -63,9 +63,9 @@ describe("StagePage", () => {
   });
 
   it("shows the stage with its tasks and a link to create one in it", async () => {
-    apiFetch
-      .mockResolvedValueOnce(PROJECT)
-      .mockResolvedValueOnce([TASK]);
+    apiFetch.mockImplementation((path: string) =>
+      Promise.resolve(path.startsWith("/api/events") ? [] : path.endsWith("/tasks") ? [TASK] : PROJECT),
+    );
 
     render(<StagePage />);
 
@@ -76,6 +76,8 @@ describe("StagePage", () => {
     expect(breadcrumb.getByRole("link", { name: "Website" })).toHaveAttribute("href", "/projects/p1");
     expect(await screen.findByRole("button", { name: "Landing" })).toBeInTheDocument();
     expect(apiFetch).toHaveBeenCalledWith("/api/projects/p1/stages/s2/tasks", expect.anything());
+    expect(await screen.findByText("Esta etapa no tiene eventos")).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith("/api/events?linkType=Stage&linkId=s2", expect.anything());
 
     await userEvent.click(screen.getByRole("button", { name: "Nueva tarea" }));
     const dialog = within(screen.getByRole("dialog", { name: "Nueva tarea" }));
@@ -86,6 +88,7 @@ describe("StagePage", () => {
     apiFetch.mockImplementation((url: string, init?: RequestInit) => {
       if (init?.method === "POST") return Promise.resolve({ ...TASK, id: "t2", name: "Footer" });
       if (url === "/api/projects/p1") return Promise.resolve(PROJECT);
+      if (url.startsWith("/api/events")) return Promise.resolve([]);
       return Promise.resolve([TASK]);
     });
 
@@ -115,6 +118,7 @@ describe("StagePage", () => {
       if (init?.method === "DELETE") return Promise.resolve(undefined);
       if (url === "/api/projects/p1") return Promise.resolve(PROJECT);
       if (url === "/api/stage-names") return Promise.resolve([{ id: "n1", name: "Diseño" }, { id: "n2", name: "Desarrollo" }]);
+      if (url.startsWith("/api/events")) return Promise.resolve([]);
       return Promise.resolve([TASK]);
     });
   }

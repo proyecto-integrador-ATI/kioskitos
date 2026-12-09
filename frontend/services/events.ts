@@ -20,6 +20,14 @@ export type EventSyncError = "NotConnected" | "AuthorizationRevoked" | "Calendar
 export const EVENT_TITLE_MAX_LENGTH = 200;
 export const EVENT_DESCRIPTION_MAX_LENGTH = 2000;
 
+export type EventLinkInfo = {
+  type: EventLinkType;
+  id: string;
+  name: string | null;
+  /** Project of a project, stage or task: their pages live under it. Null for a client. */
+  projectId: string | null;
+};
+
 export type CalendarEvent = {
   id: string;
   title: string;
@@ -30,7 +38,7 @@ export type CalendarEvent = {
   isAllDay: boolean;
   isDone: boolean;
   /** Null when the event has no link, or when the linked entity was deleted. */
-  link: { type: EventLinkType; id: string; name: string | null } | null;
+  link: EventLinkInfo | null;
   syncStatus: EventSyncStatus;
   syncError: EventSyncError | null;
   googleEventId: string | null;
@@ -57,6 +65,30 @@ export const createEvent = (input: CreateEventInput) =>
   });
 
 export const getEvent = (id: string) => apiFetch<CalendarEvent>(`/api/events/${id}`, { headers: authHeaders() });
+
+export type EventListFilter = {
+  /** Events that end after this instant (ISO). */
+  from?: string;
+  /** Events that start before this instant (ISO). */
+  to?: string;
+  /** Events of this entity and of the entities below it (a project includes its stages and tasks). */
+  link?: { type: EventLinkType; id: string };
+  limit?: number;
+};
+
+/** The user's events in chronological order. */
+export function listEvents(filter: EventListFilter = {}) {
+  const params = new URLSearchParams();
+  if (filter.from) params.set("from", filter.from);
+  if (filter.to) params.set("to", filter.to);
+  if (filter.link) {
+    params.set("linkType", filter.link.type);
+    params.set("linkId", filter.link.id);
+  }
+  if (filter.limit) params.set("limit", String(filter.limit));
+  const query = params.toString();
+  return apiFetch<CalendarEvent[]>(`/api/events${query ? `?${query}` : ""}`, { headers: authHeaders() });
+}
 
 /** Retries creating a pending event in Google Calendar; returns it with its new sync status. */
 export const syncEvent = (id: string) =>
@@ -115,11 +147,14 @@ const time = (date: Date) =>
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** Page of the linked entity. Stages and tasks need their project in the URL, which the event does not carry. */
-export function linkHref(link: { type: EventLinkType; id: string }): string | null {
+/** Page of the linked entity. Stages and tasks live under their project. */
+export function linkHref(link: Pick<EventLinkInfo, "type" | "id" | "projectId">): string | null {
   if (link.type === "Client") return `/clients/${link.id}`;
   if (link.type === "Project") return `/projects/${link.id}`;
-  return null;
+  if (!link.projectId) return null;
+  return link.type === "Stage"
+    ? `/projects/${link.projectId}/stages/${link.id}`
+    : `/projects/${link.projectId}/tasks/${link.id}`;
 }
 
 /** Why a pending event is not in Google Calendar yet, and whether reconnecting is the fix. */

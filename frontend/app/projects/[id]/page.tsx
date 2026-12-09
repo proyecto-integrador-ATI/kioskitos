@@ -4,6 +4,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { AppShell } from "../../../components/AppShell";
 import { Button, ButtonLink } from "../../../components/Button";
+import { EventList } from "../../../components/EventList";
 import { Alert, EmptyState, LoadError, Loading, Notice } from "../../../components/Feedback";
 import { NewTaskModal } from "../../../components/NewTaskModal";
 import { PageHeader, SectionTitle, type Crumb } from "../../../components/PageHeader";
@@ -68,6 +69,7 @@ function ProjectDetail() {
   const [creating, setCreating] = useState<Creating>(null);
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [eventsKey, setEventsKey] = useState(0);
   const [savingStatus, setSavingStatus] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   // One notice for the whole page: the one-shot notice left by another page, or the stage just added.
@@ -263,7 +265,11 @@ function ProjectDetail() {
             >
               Editar proyecto
             </ButtonLink>
-            <ScheduleEventButton link={{ type: "Project", id: project.id }} dueDate={project.dueDate} />
+            <ScheduleEventButton
+              link={{ type: "Project", id: project.id }}
+              dueDate={project.dueDate}
+              onSaved={() => setEventsKey((k) => k + 1)}
+            />
             <Button icon="plus" onClick={() => setCreating({})}>
               Nueva tarea
             </Button>
@@ -278,7 +284,20 @@ function ProjectDetail() {
         <ProjectTabs active={tab} onChange={setTab} />
 
         <div role="tabpanel" id={tabPanelId(tab)} aria-label={tab} className="flex flex-col gap-6">
-          {tab === "Etapas y tareas" ? stagesAndTasks : <ProjectInfo project={project} />}
+          {tab === "Etapas y tareas" ? (
+            stagesAndTasks
+          ) : tab === "Eventos" ? (
+            <div className="max-w-[720px]">
+              <EventList
+                link={{ type: "Project", id: project.id }}
+                reloadKey={eventsKey}
+                emptyTitle="Este proyecto no tiene eventos"
+                emptyDescription="Los eventos del proyecto, de sus etapas y de sus tareas aparecen acá."
+              />
+            </div>
+          ) : (
+            <ProjectInfo project={project} />
+          )}
         </div>
       </div>
 

@@ -34,14 +34,14 @@ public sealed class SyncEventService(
         }
 
         // The linked entity may have been deleted since (the link is then gone) or renamed.
-        var linkName = await links.LinkNameAsync(userId, calendarEvent, ct);
+        var linkInfo = await links.LinkOfAsync(userId, calendarEvent, ct);
 
         if (calendarEvent.SyncStatus == EventSyncStatus.Synced)
         {
-            return SyncEventResult.Success(calendarEvent.ToDto(linkName));
+            return SyncEventResult.Success(calendarEvent.ToDto(linkInfo));
         }
 
-        await synchronizer.SyncAsync(calendarEvent, linkName, ct);
+        await synchronizer.SyncAsync(calendarEvent, linkInfo?.Name, ct);
 
         // A concurrent retry saved first (it may have synced the event): return what it stored.
         if (!await events.TrySaveChangesAsync(ct))
@@ -49,9 +49,9 @@ public sealed class SyncEventService(
             var current = await events.GetByIdAsync(userId, eventId, ct);
             return current is null
                 ? SyncEventResult.Failure(SyncEventError.EventNotFound)
-                : SyncEventResult.Success(current.ToDto(linkName));
+                : SyncEventResult.Success(current.ToDto(linkInfo));
         }
 
-        return SyncEventResult.Success(calendarEvent.ToDto(linkName));
+        return SyncEventResult.Success(calendarEvent.ToDto(linkInfo));
     }
 }

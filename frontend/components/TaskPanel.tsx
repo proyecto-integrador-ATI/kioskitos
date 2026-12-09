@@ -6,6 +6,7 @@ import { formatLongDate } from "../services/dates";
 import { getProject, type Project, type ProjectStatus } from "../services/projects";
 import { changeTaskStatus, formatHours, getTask, type ProjectTask } from "../services/tasks";
 import { ButtonLink } from "./Button";
+import { EventList } from "./EventList";
 import { Alert, LoadError, Loading } from "./Feedback";
 import { Icon } from "./Icon";
 import { StatusBadge } from "./StatusBadge";
@@ -48,6 +49,7 @@ export function TaskDetails({
   const [state, setState] = useState<State>({ kind: "loading" });
   const [savingStatus, setSavingStatus] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [eventsKey, setEventsKey] = useState(0);
 
   useEffect(() => {
     let current = true;
@@ -151,8 +153,22 @@ export function TaskDetails({
         <ButtonLink variant="secondary" href={`/projects/${project.id}/tasks/${task.id}/edit`}>
           Editar tarea
         </ButtonLink>
-        <ScheduleEventButton link={{ type: "Task", id: task.id, projectId: project.id }} dueDate={task.dueDate} />
+        <ScheduleEventButton
+          link={{ type: "Task", id: task.id, projectId: project.id }}
+          dueDate={task.dueDate}
+          onSaved={() => setEventsKey((k) => k + 1)}
+        />
       </div>
+
+      <section className="flex flex-col gap-2 text-small">
+        <h3 className="text-small-strong text-green">Eventos</h3>
+        <EventList
+          link={{ type: "Task", id: task.id }}
+          reloadKey={eventsKey}
+          showLink={false}
+          emptyTitle="Esta tarea no tiene eventos"
+        />
+      </section>
     </div>
   );
 }

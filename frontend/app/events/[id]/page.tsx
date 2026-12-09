@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { AppShell } from "../../../components/AppShell";
-import { EventSyncPanel } from "../../../components/EventSyncStatus";
+import { EventDoneBadge, EventSyncPanel } from "../../../components/EventSyncStatus";
 import { LoadError, Loading, Notice } from "../../../components/Feedback";
 import { PageHeader } from "../../../components/PageHeader";
 import { ScheduleEventButton } from "../../../components/ScheduleEventButton";
@@ -51,7 +51,7 @@ function EventDetail() {
     };
   }, [id, router]);
 
-  const breadcrumb = [{ label: "Mi cuenta", href: "/profile" }, { label: "Evento" }];
+  const breadcrumb = [{ label: "Planificación", href: "/planning" }, { label: "Evento" }];
 
   if (state.kind !== "loaded") {
     return (
@@ -70,6 +70,7 @@ function EventDetail() {
       <PageHeader
         title={event.title}
         breadcrumb={breadcrumb}
+        badge={event.isDone && <EventDoneBadge />}
         actions={<ScheduleEventButton />}
       />
       {notice && <Notice>{notice}</Notice>}
@@ -115,7 +116,7 @@ function DataRow({ label, children }: { label: string; children: ReactNode }) {
 
 export default function EventPage() {
   return (
-    <AppShell active="Mi cuenta">
+    <AppShell active="Planificación">
       {/* useParams needs a Suspense boundary because cacheComponents is enabled. */}
       <Suspense fallback={<Loading />}>
         <EventDetail />

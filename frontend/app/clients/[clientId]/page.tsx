@@ -6,9 +6,11 @@ import { AppShell } from "../../../components/AppShell";
 import { ButtonLink } from "../../../components/Button";
 import { ClientProjectsList } from "../../../components/ClientProjectsList";
 import { DeleteClientButton } from "../../../components/DeleteClientButton";
+import { EventList } from "../../../components/EventList";
 import { Alert, LoadError, Loading } from "../../../components/Feedback";
 import { PageHeader, SectionTitle } from "../../../components/PageHeader";
 import { ScheduleEventButton } from "../../../components/ScheduleEventButton";
+import { Tabs, tabPanelId } from "../../../components/Tabs";
 import { ApiError } from "../../../services/apiError";
 import { getToken } from "../../../services/auth";
 import { getClient, type Client } from "../../../services/clients";
@@ -21,6 +23,9 @@ type State =
   | { kind: "error"; clientId: string };
 
 const CLIENTS_CRUMB = { label: "Clientes", href: "/clients" };
+
+const TABS = ["Información", "Eventos"] as const;
+type ClientTab = (typeof TABS)[number];
 
 function ClientDetail() {
   const router = useRouter();
@@ -58,7 +63,7 @@ function ClientDetail() {
 
   const view = state.kind !== "loading" && state.clientId === clientId ? state : { kind: "loading" as const };
 
-  if (view.kind === "loaded") return <ClientInfo client={view.client} />;
+  if (view.kind === "loaded") return <ClientInfo key={view.client.id} client={view.client} />;
 
   return (
     <>
@@ -71,6 +76,9 @@ function ClientDetail() {
 }
 
 function ClientInfo({ client }: { client: Client }) {
+  const [tab, setTab] = useState<ClientTab>("Información");
+  const [eventsKey, setEventsKey] = useState(0);
+
   return (
     <>
       <PageHeader
@@ -83,7 +91,7 @@ function ClientInfo({ client }: { client: Client }) {
             <ButtonLink variant="secondary" href={`/clients/${client.id}/edit`}>
               Editar
             </ButtonLink>
-            <ScheduleEventButton link={{ type: "Client", id: client.id }} />
+            <ScheduleEventButton link={{ type: "Client", id: client.id }} onSaved={() => setEventsKey((k) => k + 1)} />
             <ButtonLink icon="plus" href={`/clients/${client.id}/projects/new`}>
               Nuevo proyecto
             </ButtonLink>
@@ -91,6 +99,31 @@ function ClientInfo({ client }: { client: Client }) {
         }
       />
 
+      <div className="flex flex-col gap-6">
+        <Tabs tabs={TABS} active={tab} onChange={setTab} label="Secciones del cliente" idPrefix="client" />
+        <div role="tabpanel" id={tabPanelId("client", TABS, tab)} aria-label={tab} className="flex flex-col gap-6">
+          {tab === "Información" ? (
+            <ClientData client={client} />
+          ) : (
+            <div className="max-w-[720px]">
+              <EventList
+                link={{ type: "Client", id: client.id }}
+                reloadKey={eventsKey}
+                emptyTitle="Este cliente no tiene eventos"
+                emptyDescription="Los eventos del cliente y de sus proyectos, etapas y tareas aparecen acá."
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** "Información" tab: projects, contacts and notes. */
+function ClientData({ client }: { client: Client }) {
+  return (
+    <>
       <section aria-labelledby="client-projects" className="flex flex-col gap-4">
         <SectionTitle id="client-projects">Proyectos</SectionTitle>
         <ClientProjectsList clientId={client.id} />

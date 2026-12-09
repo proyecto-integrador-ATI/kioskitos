@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { AppShell } from "../../components/AppShell";
+import { EventList } from "../../components/EventList";
 import { Button } from "../../components/Button";
 import { Alert, LoadError, Loading } from "../../components/Feedback";
 import { NewTaskModal } from "../../components/NewTaskModal";
@@ -168,6 +169,14 @@ export default function HomePage() {
           )
         }
       />
+
+      {/* Only shown when something is scheduled for today: multi-day events that span it count too. */}
+      <section aria-labelledby="today-events-title" className="flex max-w-[720px] flex-col gap-4 empty:hidden">
+        <EventList
+          range="today"
+          heading={<SectionTitle id="today-events-title">Eventos de hoy</SectionTitle>}
+        />
+      </section>
 
       {state.kind === "loading" && <Loading />}
       {state.kind === "error" && (

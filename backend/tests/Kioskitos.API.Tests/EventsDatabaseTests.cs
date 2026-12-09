@@ -52,16 +52,24 @@ public sealed class EventsDatabaseTests(KioskitosWebApplicationFactory factory)
             var repository = new CalendarEventRepository(db);
             var ct = CancellationToken.None;
 
-            Assert.Equal("Luna Café", await resolver.ResolveNameAsync(user.Id, new(EventLinkType.Client, client.Id), ct));
-            Assert.Equal("Website", await resolver.ResolveNameAsync(user.Id, new(EventLinkType.Project, project.Id), ct));
-            Assert.Equal("Website / Design", await resolver.ResolveNameAsync(user.Id, new(EventLinkType.Stage, stage.Id), ct));
-            Assert.Equal("Wireframes", await resolver.ResolveNameAsync(user.Id, new(EventLinkType.Task, task.Id), ct));
+            var resolved = await resolver.ResolveAsync(user.Id,
+            [
+                new(EventLinkType.Client, client.Id),
+                new(EventLinkType.Project, project.Id),
+                new(EventLinkType.Stage, stage.Id),
+                new(EventLinkType.Task, task.Id),
+                // Another user's entities and the hidden generic stage cannot be linked.
+                new(EventLinkType.Client, foreignClient.Id),
+                new(EventLinkType.Project, foreignProject.Id),
+                new(EventLinkType.Stage, simpleProject.Stages.Single().Id)
+            ], ct);
 
-            // Another user's entities and the hidden generic stage cannot be linked.
-            Assert.Null(await resolver.ResolveNameAsync(user.Id, new(EventLinkType.Client, foreignClient.Id), ct));
-            Assert.Null(await resolver.ResolveNameAsync(user.Id, new(EventLinkType.Project, foreignProject.Id), ct));
-            Assert.Null(await resolver.ResolveNameAsync(user.Id, new(EventLinkType.Stage, simpleProject.Stages.Single().Id), ct));
-            Assert.Null(await resolver.ResolveNameAsync(otherUser.Id, new(EventLinkType.Task, task.Id), ct));
+            Assert.Equal(4, resolved.Count);
+            Assert.Equal(new EventLinkInfo("Luna Café", null), resolved[new(EventLinkType.Client, client.Id)]);
+            Assert.Equal(new EventLinkInfo("Website", project.Id), resolved[new(EventLinkType.Project, project.Id)]);
+            Assert.Equal(new EventLinkInfo("Website / Design", project.Id), resolved[new(EventLinkType.Stage, stage.Id)]);
+            Assert.Equal(new EventLinkInfo("Wireframes", project.Id), resolved[new(EventLinkType.Task, task.Id)]);
+            Assert.Empty(await resolver.ResolveAsync(otherUser.Id, [new(EventLinkType.Task, task.Id)], ct));
 
             var saved = await repository.GetByIdAsync(user.Id, calendarEvent.Id, ct);
             Assert.NotNull(saved);
@@ -81,6 +89,86 @@ public sealed class EventsDatabaseTests(KioskitosWebApplicationFactory factory)
             using var cleanupScope = factory.Services.CreateScope();
             await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
                 .Users.Where(u => u.Id == user.Id || u.Id == otherUser.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    [RequiresDatabaseFact]
+    public async Task List_ByEntity_IncludesTheEventsOfTheEntitiesBelowIt()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "events-list@example.com", "Db User");
+        var client = new Client(user.Id, "Luna Café", null, null);
+        client.AddContact("Ana", "ana@luna.com", "099123456");
+        var otherClient = new Client(user.Id, "Acme", null, null);
+        otherClient.AddContact("Bob", "bob@acme.com", "099654321");
+
+        var project = new Project(user.Id, client.Id, "Website", null, null, null, true, null);
+        project.AddStage(new StageName(user.Id, "Design"));
+        project.AddStage(new StageName(user.Id, "Development"));
+        var design = project.Stages.Single(s => s.StageName!.Name == "Design");
+        var development = project.Stages.Single(s => s.StageName!.Name == "Development");
+        var wireframes = new ProjectTask(design.Id, "Wireframes", null, null, null, false, null);
+        var simpleProject = new Project(user.Id, client.Id, "Logo", null, null, null, false, null);
+        var logoTask = new ProjectTask(simpleProject.Stages.Single().Id, "Sketch", null, null, null, false, null);
+        var otherProject = new Project(user.Id, otherClient.Id, "App", null, null, null, false, null);
+
+        CalendarEvent Event(string title, int day, EventLinkType? type = null, Guid? id = null) => new(
+            user.Id, title, null, Start.AddDays(day), Start.AddDays(day).AddHours(1), false,
+            type is { } t ? new EventLink(t, id!.Value) : null);
+
+        var events = new[]
+        {
+            Event("Discovery", 0, EventLinkType.Client, client.Id),
+            Event("Kickoff", 1, EventLinkType.Project, project.Id),
+            Event("Design review", 2, EventLinkType.Stage, design.Id),
+            Event("Wireframes due", 3, EventLinkType.Task, wireframes.Id),
+            Event("Dev review", 4, EventLinkType.Stage, development.Id),
+            Event("Sketch due", 5, EventLinkType.Task, logoTask.Id),
+            Event("Other client", 6, EventLinkType.Project, otherProject.Id),
+            Event("Unlinked", 7)
+        };
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(user);
+            db.Clients.AddRange(client, otherClient);
+            db.Projects.AddRange(project, simpleProject, otherProject);
+            db.Tasks.AddRange(wireframes, logoTask);
+            db.Events.AddRange(events);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            using var scope = factory.Services.CreateScope();
+            var repository = new CalendarEventRepository(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+
+            async Task<string[]> Titles(EventLinkType type, Guid id, DateTime? from = null) =>
+                (await repository.ListAsync(user.Id, new EventListFilter(from, null, new(type, id), 100), CancellationToken.None))
+                .Select(e => e.Title).ToArray();
+
+            Assert.Equal(
+                ["Discovery", "Kickoff", "Design review", "Wireframes due", "Dev review", "Sketch due"],
+                await Titles(EventLinkType.Client, client.Id));
+            Assert.Equal(
+                ["Kickoff", "Design review", "Wireframes due", "Dev review"],
+                await Titles(EventLinkType.Project, project.Id));
+            // A project without stages: the tasks of its generic stage count as the project's.
+            Assert.Equal(["Sketch due"], await Titles(EventLinkType.Project, simpleProject.Id));
+            Assert.Equal(["Design review", "Wireframes due"], await Titles(EventLinkType.Stage, design.Id));
+            Assert.Equal(["Wireframes due"], await Titles(EventLinkType.Task, wireframes.Id));
+
+            // The range keeps the events that end after From.
+            Assert.Equal(["Wireframes due", "Dev review"], await Titles(EventLinkType.Project, project.Id, Start.AddDays(3)));
+
+            var all = await repository.ListAsync(user.Id, new EventListFilter(null, Start.AddDays(2), null, 100), CancellationToken.None);
+            Assert.Equal(["Discovery", "Kickoff"], all.Select(e => e.Title));
+        }
+        finally
+        {
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
         }
     }
 

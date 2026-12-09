@@ -32,7 +32,11 @@ const CLIENT = {
 // The client detail is requested first; ClientProjectsList asks for the projects after it renders.
 function mockApi(client: unknown, projects: unknown[] = []) {
   apiFetch.mockImplementation((path: string) =>
-    path.endsWith("/projects") ? Promise.resolve(projects) : Promise.resolve(client),
+    path.startsWith("/api/events")
+      ? Promise.resolve([])
+      : path.endsWith("/projects")
+        ? Promise.resolve(projects)
+        : Promise.resolve(client),
   );
 }
 
@@ -71,6 +75,18 @@ describe("ClientPage", () => {
     expect(screen.getByRole("link", { name: "+598 2 123 4567" })).toHaveAttribute("href", "tel:+59821234567");
     const breadcrumb = within(screen.getByRole("navigation", { name: "Ruta" }));
     expect(breadcrumb.getByRole("link", { name: "Clientes" })).toHaveAttribute("href", "/clients");
+  });
+
+  it("shows the client's events in the Eventos tab", async () => {
+    mockApi(CLIENT);
+    render(<ClientPage />);
+
+    await userEvent.click(await screen.findByRole("tab", { name: "Eventos" }));
+
+    expect(screen.getByRole("tab", { name: "Eventos" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText("Este cliente no tiene eventos")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Personas de contacto" })).not.toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith("/api/events?linkType=Client&linkId=c1", expect.anything());
   });
 
   it("shows a placeholder when there are no notes", async () => {

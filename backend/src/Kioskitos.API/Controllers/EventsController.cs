@@ -14,6 +14,45 @@ public sealed class EventsController(
     EventQueryService queryService,
     SyncEventService syncService) : ControllerBase
 {
+    /// <summary>
+    /// The user's events, ordered by start. Optional filters: a date range (events that overlap
+    /// [from, to)), an entity (linkType + linkId, including the entities below it) and a limit.
+    /// </summary>
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<EventDto>>> List(
+        [FromQuery] DateTimeOffset? from,
+        [FromQuery] DateTimeOffset? to,
+        [FromQuery] EventLinkType? linkType,
+        [FromQuery] Guid? linkId,
+        [FromQuery] int? limit,
+        CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        // The link travels as two parameters: both or neither.
+        if ((linkType is null) != (linkId is null))
+        {
+            return BadRequest(InvalidQueryProblem());
+        }
+
+        var link = linkType is { } type && linkId is { } id ? new EventLink(type, id) : (EventLink?)null;
+        var result = await queryService.ListAsync(userId, new EventListQuery(from, to, link, limit), ct);
+
+        return result.Error switch
+        {
+            null => Ok(result.Events),
+            EventListError.LinkNotFound => NotFound(EventProblem(
+                StatusCodes.Status404NotFound,
+                "link_not_found",
+                "The client, project, stage or task does not exist.",
+                "Could not list the events")),
+            _ => BadRequest(InvalidQueryProblem())
+        };
+    }
+
     [HttpGet("{eventId:guid}")]
     public async Task<ActionResult<EventDto>> GetById(Guid eventId, CancellationToken ct)
     {
@@ -89,6 +128,12 @@ public sealed class EventsController(
                 "The event does not exist.",
                 "Could not sync the event"));
     }
+
+    private ProblemDetails InvalidQueryProblem() => EventProblem(
+        StatusCodes.Status400BadRequest,
+        "invalid_query",
+        $"Check the filters: from must be before to, linkType and linkId go together and limit is between 1 and {EventQueryService.MaxLimit}.",
+        "Could not list the events");
 
     private ProblemDetails EventProblem(
         int status, string errorCode, string detail, string title = "Could not create the event")

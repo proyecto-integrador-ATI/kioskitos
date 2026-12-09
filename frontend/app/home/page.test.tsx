@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -53,11 +53,13 @@ function mockApi(
   projects: unknown[],
   tasksByProject: Record<string, unknown[]>,
   clients: unknown[] = [{ id: "c1", name: "Luna Café" }],
+  events: unknown[] = [],
 ) {
   apiFetch.mockImplementation((url: string) => {
     if (url === "/api/users/me") return Promise.resolve(PROFILE);
     if (url === "/api/projects") return Promise.resolve(projects);
     if (url === "/api/clients") return Promise.resolve(clients);
+    if (url.startsWith("/api/events")) return Promise.resolve(events);
     const match = url.match(/^\/api\/projects\/(\w+)\/tasks$/);
     if (match) return Promise.resolve(tasksByProject[match[1]] ?? []);
     if (url.match(/^\/api\/projects\/\w+\/tasks\/\w+$/)) {
@@ -120,6 +122,53 @@ describe("HomePage", () => {
     expect(pending.getByText("Sur · Web")).toBeInTheDocument();
     expect(pending.getByText("8 dic")).toBeInTheDocument();
     expect(apiFetch).not.toHaveBeenCalledWith("/api/projects/p3/tasks", expect.anything());
+  });
+
+  it("shows today's events, including the ones that started before today", async () => {
+    const event = (id: string, title: string, startsAt: string, endsAt: string) => ({
+      id,
+      title,
+      description: null,
+      startsAt,
+      endsAt,
+      isAllDay: false,
+      isDone: false,
+      link: null,
+      syncStatus: "Synced",
+      syncError: null,
+      googleEventId: id,
+      createdAt: "2026-12-01T12:00:00Z",
+      updatedAt: "2026-12-01T12:00:00Z",
+    });
+    localStorage.setItem("kioskitos_token", "jwt");
+    mockApi([], {}, [], [
+      event("e1", "Workshop", "2026-12-02T12:00:00Z", "2026-12-04T12:00:00Z"),
+      event("e2", "Reunión con Luna Café", "2026-12-03T16:00:00Z", "2026-12-03T17:00:00Z"),
+    ]);
+
+    render(<HomePage />);
+
+    const section = within(await screen.findByRole("region", { name: "Eventos de hoy" }));
+    expect(await section.findAllByRole("article")).toHaveLength(2);
+    expect(section.getByRole("link", { name: "Reunión con Luna Café" })).toHaveAttribute("href", "/events/e2");
+    const from = new Date(2026, 11, 3).toISOString();
+    const to = new Date(2026, 11, 4).toISOString();
+    expect(apiFetch).toHaveBeenCalledWith(
+      `/api/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+      expect.anything(),
+    );
+  });
+
+  it("hides the events section when nothing is scheduled for today", async () => {
+    localStorage.setItem("kioskitos_token", "jwt");
+    mockApi([], {}, []);
+
+    render(<HomePage />);
+
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/events\?/), expect.anything()),
+    );
+    expect(screen.queryByRole("heading", { name: "Eventos de hoy" })).not.toBeInTheDocument();
   });
 
   it("shows the projects in progress with a link to all of them", async () => {

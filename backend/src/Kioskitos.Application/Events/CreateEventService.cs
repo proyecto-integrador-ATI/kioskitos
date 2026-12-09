@@ -49,12 +49,12 @@ public sealed class CreateEventService(
             return CreateEventResult.Failure(CreateEventError.InvalidDates);
         }
 
-        string? linkName = null;
+        EventLinkInfo? linkInfo = null;
         if (command.Link is { } link)
         {
             // Only finds the user's entities: one of another user is reported as not found.
-            linkName = await links.ResolveNameAsync(userId, link, ct);
-            if (linkName is null)
+            linkInfo = await links.ResolveAsync(userId, link, ct);
+            if (linkInfo is null)
             {
                 return CreateEventResult.Failure(CreateEventError.LinkNotFound);
             }
@@ -65,12 +65,12 @@ public sealed class CreateEventService(
 
         // Google is called before the single save so the outcome is stored with the event. If Google
         // fails, the event is kept as pending and can be synced later with SyncEventService.
-        await synchronizer.SyncAsync(calendarEvent, linkName, ct);
+        await synchronizer.SyncAsync(calendarEvent, linkInfo?.Name, ct);
 
         await events.AddAsync(calendarEvent, ct);
         await events.SaveChangesAsync(ct);
 
-        return CreateEventResult.Success(calendarEvent.ToDto(linkName));
+        return CreateEventResult.Success(calendarEvent.ToDto(linkInfo));
     }
 
     private static bool IsValid(CreateEventCommand command) =>

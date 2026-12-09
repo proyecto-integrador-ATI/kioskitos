@@ -21,6 +21,11 @@ export function EventSyncBadge({ status }: { status: CalendarEvent["syncStatus"]
   );
 }
 
+/** "Realizado" pill of a done event. */
+export function EventDoneBadge() {
+  return <span className="rounded-full border border-line bg-selected px-3 py-1 text-caption text-green">Realizado</span>;
+}
+
 type EventSyncPanelProps = {
   event: CalendarEvent;
   /** Called with the event returned by the retry, synced or still pending. */

@@ -5,9 +5,10 @@ import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { AppShell } from "../../../../../components/AppShell";
 import { Button } from "../../../../../components/Button";
 import { DeleteStageButton } from "../../../../../components/DeleteStageButton";
+import { EventList } from "../../../../../components/EventList";
 import { LoadError, Loading, Notice } from "../../../../../components/Feedback";
 import { NewTaskModal } from "../../../../../components/NewTaskModal";
-import { PageHeader } from "../../../../../components/PageHeader";
+import { PageHeader, SectionTitle } from "../../../../../components/PageHeader";
 import { StageModal } from "../../../../../components/StageModal";
 import { StatusBadge } from "../../../../../components/StatusBadge";
 import { TaskPanel } from "../../../../../components/TaskPanel";
@@ -58,6 +59,7 @@ function StageDetail() {
   const [editing, setEditing] = useState(false);
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [eventsKey, setEventsKey] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
 
   // cacheComponents hides the page instead of unmounting it: close the modal and the panel.
@@ -186,7 +188,11 @@ function StageDetail() {
             <Button variant="secondary" onClick={() => setEditing(true)}>
               Editar etapa
             </Button>
-            <ScheduleEventButton link={{ type: "Stage", id: stage.id, projectId: project.id }} dueDate={stage.dueDate} />
+            <ScheduleEventButton
+              link={{ type: "Stage", id: stage.id, projectId: project.id }}
+              dueDate={stage.dueDate}
+              onSaved={() => setEventsKey((k) => k + 1)}
+            />
             <Button icon="plus" onClick={() => setCreating(true)}>
               Nueva tarea
             </Button>
@@ -206,6 +212,16 @@ function StageDetail() {
         onAddTask={() => setCreating(true)}
         reloadKey={reloadKey}
       />
+
+      <section aria-labelledby="stage-events" className="flex max-w-[720px] flex-col gap-4">
+        <SectionTitle id="stage-events">Eventos</SectionTitle>
+        <EventList
+          link={{ type: "Stage", id: stage.id }}
+          reloadKey={eventsKey}
+          emptyTitle="Esta etapa no tiene eventos"
+          emptyDescription="Los eventos de la etapa y de sus tareas aparecen acá."
+        />
+      </section>
 
       {editing && (
         <StageModal

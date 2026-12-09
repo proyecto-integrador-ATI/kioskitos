@@ -32,6 +32,21 @@ internal sealed class InMemoryCalendarEventRepository : ICalendarEventRepository
         return true;
     }
 
+    /// <summary>
+    /// Filters by range, limit and direct link. The events of the entities below a link are left
+    /// to the database tests, since this store does not know the hierarchy.
+    /// </summary>
+    public Task<IReadOnlyList<CalendarEvent>> ListAsync(Guid userId, EventListFilter filter, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CalendarEvent>>(Saved
+            .Where(e => e.UserId == userId
+                        && (filter.From is null || e.EndsAt > filter.From)
+                        && (filter.To is null || e.StartsAt < filter.To)
+                        && (filter.Link is null || e.Link == filter.Link))
+            .OrderBy(e => e.StartsAt)
+            .ThenBy(e => e.CreatedAt)
+            .Take(filter.Limit)
+            .ToList());
+
     public Task SaveChangesAsync(CancellationToken ct)
     {
         SaveChangesCalls++;
@@ -44,17 +59,26 @@ internal sealed class InMemoryCalendarEventRepository : ICalendarEventRepository
 /// <summary>Resolves only the links registered with <see cref="Add"/>, for their owner.</summary>
 internal sealed class FakeEventLinkResolver : IEventLinkResolver
 {
-    private readonly Dictionary<(Guid UserId, EventLink Link), string> _names = [];
+    private readonly Dictionary<(Guid UserId, EventLink Link), EventLinkInfo> _infos = [];
 
-    public EventLink Add(Guid userId, EventLinkType type, string name)
+    public EventLink Add(Guid userId, EventLinkType type, string name, Guid? projectId = null)
     {
         var link = new EventLink(type, Guid.NewGuid());
-        _names[(userId, link)] = name;
+        _infos[(userId, link)] = new EventLinkInfo(name, projectId);
         return link;
     }
 
-    public Task<string?> ResolveNameAsync(Guid userId, EventLink link, CancellationToken ct) =>
-        Task.FromResult(_names.GetValueOrDefault((userId, link)));
+    public int Calls { get; private set; }
+
+    public Task<IReadOnlyDictionary<EventLink, EventLinkInfo>> ResolveAsync(
+        Guid userId, IReadOnlyCollection<EventLink> links, CancellationToken ct)
+    {
+        Calls++;
+        return Task.FromResult<IReadOnlyDictionary<EventLink, EventLinkInfo>>(links
+            .Where(l => _infos.ContainsKey((userId, l)))
+            .Distinct()
+            .ToDictionary(l => l, l => _infos[(userId, l)]));
+    }
 }
 
 /// <summary>Records the inserted events and answers with <see cref="NextStatus"/>.</summary>
