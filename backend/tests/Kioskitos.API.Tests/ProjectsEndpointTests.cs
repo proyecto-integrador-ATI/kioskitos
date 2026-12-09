@@ -36,7 +36,8 @@ public sealed class ProjectsEndpointTests(KioskitosWebApplicationFactory factory
         { "GET", "/api/tags" },
         { "GET", "/api/stage-names" },
         { "POST", $"/api/projects/{Guid.NewGuid()}/stages" },
-        { "PUT", $"/api/projects/{Guid.NewGuid()}/stages/{Guid.NewGuid()}" }
+        { "PUT", $"/api/projects/{Guid.NewGuid()}/stages/{Guid.NewGuid()}" },
+        { "DELETE", $"/api/projects/{Guid.NewGuid()}/stages/{Guid.NewGuid()}" }
     };
 
     [Theory]
@@ -653,6 +654,60 @@ public sealed class ProjectsEndpointTests(KioskitosWebApplicationFactory factory
         var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
         Assert.Equal("stage_already_exists", problem!.Extensions["errorCode"]?.ToString());
         Assert.Equal("Development", stage.StageName!.Name);
+    }
+
+    [Fact]
+    public async Task DeleteStage_ReturnsNoContentAndRenumbersTheRest()
+    {
+        var project = await SeedAsync(_user.Id, _clientId, "Website", hasStages: true);
+        var design = project.AddStage(new StageName(_user.Id, "Design"));
+        var testing = project.AddStage(new StageName(_user.Id, "Testing"));
+
+        var response = await CreateClient(_user).DeleteAsync($"/api/projects/{project.Id}/stages/{design.Id}");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Same(testing, Assert.Single(project.Stages));
+        Assert.Equal(0, testing.Position);
+    }
+
+    [Fact]
+    public async Task DeleteStage_OfProjectOfAnotherUser_ReturnsNotFound()
+    {
+        var foreign = await SeedAsync(_otherUser.Id, _otherClientId, "Foreign", hasStages: true);
+        var stage = foreign.AddStage(new StageName(_otherUser.Id, "Design"));
+
+        var response = await CreateClient(_user).DeleteAsync($"/api/projects/{foreign.Id}/stages/{stage.Id}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal("project_not_found", problem!.Extensions["errorCode"]?.ToString());
+        Assert.Same(stage, Assert.Single(foreign.Stages));
+    }
+
+    [Fact]
+    public async Task DeleteStage_NotInTheProject_ReturnsNotFound()
+    {
+        var project = await SeedAsync(_user.Id, _clientId, "Website", hasStages: true);
+
+        var response = await CreateClient(_user).DeleteAsync($"/api/projects/{project.Id}/stages/{Guid.NewGuid()}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal("stage_not_found", problem!.Extensions["errorCode"]?.ToString());
+    }
+
+    [Fact]
+    public async Task DeleteStage_GenericStage_ReturnsConflict()
+    {
+        var project = await SeedAsync(_user.Id, _clientId, "Website", hasStages: false);
+        var generic = Assert.Single(project.Stages);
+
+        var response = await CreateClient(_user).DeleteAsync($"/api/projects/{project.Id}/stages/{generic.Id}");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal("generic_stage", problem!.Extensions["errorCode"]?.ToString());
+        Assert.Same(generic, Assert.Single(project.Stages));
     }
 
     private async Task<Project> SeedAsync(Guid userId, Guid clientId, string name, bool hasStages = false)

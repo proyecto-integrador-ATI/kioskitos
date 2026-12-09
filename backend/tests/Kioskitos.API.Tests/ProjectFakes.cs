@@ -16,6 +16,16 @@ internal sealed class InMemoryProjectRepository : IProjectRepository
     /// <summary>When true, the next TrySaveChangesAsync fails as if another request had just saved the same tag.</summary>
     public bool FailNextSaveWithNameConflict { get; set; }
 
+    /// <summary>
+    /// When true, the next TrySaveChangesAsync fails as if another request had changed the
+    /// project's stages since it was loaded (a stale Project.StagesVersion).
+    /// </summary>
+    public bool FailNextSaveWithConcurrencyConflict
+    {
+        get => FailNextSaveWithNameConflict;
+        set => FailNextSaveWithNameConflict = value;
+    }
+
     public Task AddAsync(Project project, CancellationToken ct)
     {
         _pending.Add(project);

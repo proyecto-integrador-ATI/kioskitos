@@ -32,7 +32,8 @@ public interface IProjectRepository
 
     /// <summary>
     /// Like <see cref="SaveChangesAsync"/>, but returns false (and discards the pending changes)
-    /// when a tag or stage name already exists because another request just saved it.
+    /// when another request saved first: a tag or stage name that already exists, a stage type
+    /// already used in the project, or a project whose stages changed since it was loaded.
     /// </summary>
     Task<bool> TrySaveChangesAsync(CancellationToken ct);
 }

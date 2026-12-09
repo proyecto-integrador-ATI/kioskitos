@@ -556,6 +556,161 @@ public sealed class ProjectsDatabaseTests(KioskitosWebApplicationFactory factory
     }
 
     [RequiresDatabaseFact]
+    public async Task DeleteStage_DeletesStageWithItsTasksAndRenumbersTheRest()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "stages-delete@example.com", "Db User");
+        var otherUser = new User($"sub-{Guid.NewGuid()}", "stages-delete-other@example.com", "Other");
+        var client = new Client(user.Id, "Acme", null, null);
+        client.AddContact("Ana", "ana@acme.com", "099123456");
+        var foreignClient = new Client(otherUser.Id, "Foreign", null, null);
+        foreignClient.AddContact("Bob", "bob@foreign.com", "099654321");
+
+        var project = new Project(user.Id, client.Id, "App", null, null, null, true, null);
+        var design = project.AddStage(new StageName(user.Id, "Design"));
+        var development = project.AddStage(new StageName(user.Id, "Development"));
+        var testing = project.AddStage(new StageName(user.Id, "Testing"));
+        var urgent = new Tag(user.Id, "Urgent");
+        var deletedTask = new ProjectTask(development.Id, "API", null, null, null, false, null);
+        deletedTask.AddTag(urgent);
+        var secondDeletedTask = new ProjectTask(development.Id, "DB", null, null, null, false, null);
+        var keptTask = new ProjectTask(testing.Id, "QA", null, null, null, false, null);
+        keptTask.AddTag(urgent);
+        var withoutStages = new Project(user.Id, client.Id, "Logo", null, null, null, false, null);
+        var foreignProject = new Project(otherUser.Id, foreignClient.Id, "Foreign", null, null, null, true, null);
+        var foreignStage = foreignProject.AddStage(new StageName(otherUser.Id, "Design"));
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.AddRange(user, otherUser);
+            db.Clients.AddRange(client, foreignClient);
+            db.Projects.AddRange(project, withoutStages, foreignProject);
+            db.Tasks.AddRange(deletedTask, secondDeletedTask, keptTask);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var http = factory.CreateClient();
+            http.DefaultRequestHeaders.Authorization = Bearer(user);
+
+            var response = await http.DeleteAsync($"/api/projects/{project.Id}/stages/{development.Id}");
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+            // The detail no longer lists the stage, and the rest keep their order.
+            var detail = await http.GetFromJsonAsync<JsonElement>($"/api/projects/{project.Id}");
+            var stages = detail.GetProperty("stages").EnumerateArray().ToList();
+            Assert.Equal(["Design", "Testing"], stages.Select(s => s.GetProperty("name").GetString()));
+            Assert.Equal([0, 1], stages.Select(s => s.GetProperty("position").GetInt32()));
+
+            // A second delete of the same stage, the hidden generic stage and another user's stage.
+            Assert.Equal(
+                HttpStatusCode.NotFound,
+                (await http.DeleteAsync($"/api/projects/{project.Id}/stages/{development.Id}")).StatusCode);
+            var generic = withoutStages.Stages.Single();
+            Assert.Equal(
+                HttpStatusCode.Conflict,
+                (await http.DeleteAsync($"/api/projects/{withoutStages.Id}/stages/{generic.Id}")).StatusCode);
+            Assert.Equal(
+                HttpStatusCode.NotFound,
+                (await http.DeleteAsync($"/api/projects/{foreignProject.Id}/stages/{foreignStage.Id}")).StatusCode);
+
+            // A new stage goes after the remaining ones instead of repeating a position.
+            var added = await http.PostAsJsonAsync($"/api/projects/{project.Id}/stages", new { stageName = "Deploy" });
+            Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+            Assert.Equal(2, (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("position").GetInt32());
+
+            using var verifyScope = factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            Assert.False(await verifyDb.Stages.AnyAsync(s => s.Id == development.Id));
+            Assert.Equal(1, (await verifyDb.Stages.AsNoTracking().SingleAsync(s => s.Id == testing.Id)).Position);
+            Assert.Equal(0, (await verifyDb.Stages.AsNoTracking().SingleAsync(s => s.Id == design.Id)).Position);
+
+            // The database cascade removed the stage's tasks and their tags; other tasks and the tag stay.
+            Assert.False(await verifyDb.Tasks.AnyAsync(t => t.Id == deletedTask.Id || t.Id == secondDeletedTask.Id));
+            Assert.False(await verifyDb.TaskTags.AnyAsync(tt => tt.TaskId == deletedTask.Id));
+            Assert.True(await verifyDb.Tasks.AnyAsync(t => t.Id == keptTask.Id));
+            Assert.True(await verifyDb.TaskTags.AnyAsync(tt => tt.TaskId == keptTask.Id));
+            Assert.True(await verifyDb.Tags.AnyAsync(t => t.Id == urgent.Id));
+
+            // The stage type is kept for the user's other projects.
+            Assert.True(await verifyDb.StageNames.AnyAsync(n => n.Id == development.StageNameId));
+
+            Assert.True(await verifyDb.Stages.AnyAsync(s => s.Id == generic.Id));
+            Assert.True(await verifyDb.Stages.AnyAsync(s => s.Id == foreignStage.Id));
+        }
+        finally
+        {
+            // Deleting the users cascades to clients, projects, stages, tasks, tags and stage names.
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id || u.Id == otherUser.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    [RequiresDatabaseFact]
+    public async Task DeleteStage_WhenAStageWasAddedConcurrently_RetriesAndKeepsPositionsContiguous()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "stages-delete-race@example.com", "Db User");
+        var client = new Client(user.Id, "Acme", null, null);
+        client.AddContact("Ana", "ana@acme.com", "099123456");
+        var project = new Project(user.Id, client.Id, "App", null, null, null, true, null);
+        var design = project.AddStage(new StageName(user.Id, "Design"));
+        project.AddStage(new StageName(user.Id, "Development"));
+        project.AddStage(new StageName(user.Id, "Testing"));
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(user);
+            db.Clients.Add(client);
+            db.Projects.Add(project);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            // Request B loads the three stages and removes "Design", renumbering the rest, but has
+            // not saved yet.
+            using var scopeB = factory.Services.CreateScope();
+            var projectsB = scopeB.ServiceProvider.GetRequiredService<IProjectRepository>();
+            var projectB = await projectsB.GetForUpdateAsync(user.Id, project.Id, CancellationToken.None);
+            projectB!.RemoveStage(design.Id);
+
+            // Meanwhile request A adds "Deploy" at position 3, computed from the same three stages.
+            using (var scopeA = factory.Services.CreateScope())
+            {
+                var resultA = await scopeA.ServiceProvider.GetRequiredService<AddStageService>().AddAsync(
+                    user.Id, new AddStageCommand(project.Id, new StageInput("Deploy")), CancellationToken.None);
+                Assert.True(resultA.Succeeded);
+            }
+
+            // A bumped StagesVersion, so B's stale save is rejected instead of leaving positions
+            // [0, 1, 3]; the service's retry starts from the four stages A left.
+            Assert.False(await projectsB.TrySaveChangesAsync(CancellationToken.None));
+            var retryB = await scopeB.ServiceProvider.GetRequiredService<DeleteStageService>().DeleteAsync(
+                user.Id, project.Id, design.Id, CancellationToken.None);
+            Assert.True(retryB.Succeeded);
+
+            using var verifyScope = factory.Services.CreateScope();
+            var stored = await verifyScope.ServiceProvider.GetRequiredService<AppDbContext>().Stages.AsNoTracking()
+                .Where(s => s.ProjectId == project.Id)
+                .OrderBy(s => s.Position)
+                .Select(s => new { s.Position, Name = s.StageName!.Name })
+                .ToListAsync();
+            Assert.Equal(["Development", "Testing", "Deploy"], stored.Select(s => s.Name));
+            Assert.Equal([0, 1, 2], stored.Select(s => s.Position));
+        }
+        finally
+        {
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    [RequiresDatabaseFact]
     public async Task UpdateStage_ReturnsStageAlreadyExists_WhenAConcurrentEditSavedTheSameTypeFirst()
     {
         var user = new User($"sub-{Guid.NewGuid()}", "stages-race@example.com", "Db User");

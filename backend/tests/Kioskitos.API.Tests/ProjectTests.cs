@@ -395,6 +395,103 @@ public sealed class ProjectTests
     }
 
     [Fact]
+    public void RemoveStage_RemovesItAndRenumbersTheRemainingStages()
+    {
+        var project = CreateProject(hasStages: true);
+        var design = project.AddStage(new StageName(UserId, "Design"));
+        var development = project.AddStage(new StageName(UserId, "Development"));
+        var testing = project.AddStage(new StageName(UserId, "Testing"));
+
+        var removed = project.RemoveStage(development.Id);
+
+        Assert.Same(development, removed);
+        Assert.Equal([design.Id, testing.Id], project.Stages.OrderBy(s => s.Position).Select(s => s.Id));
+        Assert.Equal(0, design.Position);
+        Assert.Equal(1, testing.Position);
+        Assert.Null(testing.UpdatedAt); // renumbering is not a user edit
+    }
+
+    [Fact]
+    public void RemoveStage_ThenAddStage_PlacesNewStageAtTheEnd()
+    {
+        var project = CreateProject(hasStages: true);
+        var design = project.AddStage(new StageName(UserId, "Design"));
+        project.AddStage(new StageName(UserId, "Development"));
+        var testing = project.AddStage(new StageName(UserId, "Testing"));
+        project.RemoveStage(design.Id);
+
+        var deploy = project.AddStage(new StageName(UserId, "Deploy"));
+
+        Assert.Equal(2, deploy.Position);
+        Assert.Equal(1, testing.Position);
+        Assert.Equal([0, 1, 2], project.Stages.Select(s => s.Position).Order());
+    }
+
+    [Fact]
+    public void AddStageAndRemoveStage_BumpStagesVersion()
+    {
+        var project = CreateProject(hasStages: true);
+        Assert.Equal(0, project.StagesVersion);
+
+        var design = project.AddStage(new StageName(UserId, "Design"));
+        var development = project.AddStage(new StageName(UserId, "Development"));
+        Assert.Equal(2, project.StagesVersion);
+
+        project.RemoveStage(design.Id);
+        Assert.Equal(3, project.StagesVersion);
+
+        // Editing a stage or the project keeps the stage list and its positions, so they do not count.
+        project.UpdateStage(development.Id, new StageName(UserId, "Testing"), new StageDetails());
+        project.UpdateDetails(ClientId, "Renamed", null, null, null, ProjectStatus.Planning, null);
+        Assert.Equal(3, project.StagesVersion);
+    }
+
+    [Fact]
+    public void RemoveStage_LastNamedStage_LeavesProjectWithoutStages()
+    {
+        var project = CreateProject(hasStages: true);
+        var design = project.AddStage(new StageName(UserId, "Design"));
+
+        project.RemoveStage(design.Id);
+
+        Assert.Empty(project.Stages);
+        Assert.True(project.HasStages);
+    }
+
+    [Fact]
+    public void RemoveStage_ReleasesItsTypeForANewStage()
+    {
+        var project = CreateProject(hasStages: true);
+        var design = new StageName(UserId, "Design");
+        var stage = project.AddStage(design);
+        project.RemoveStage(stage.Id);
+
+        var again = project.AddStage(design);
+
+        Assert.Equal(design.Id, again.StageNameId);
+    }
+
+    [Fact]
+    public void RemoveStage_GenericStage_ThrowsAndKeepsIt()
+    {
+        var project = CreateProject(hasStages: false);
+        var generic = Assert.Single(project.Stages);
+
+        Assert.Throws<InvalidOperationException>(() => project.RemoveStage(generic.Id));
+        Assert.Same(generic, Assert.Single(project.Stages));
+    }
+
+    [Fact]
+    public void RemoveStage_UnknownStage_ThrowsAndKeepsStages()
+    {
+        var project = CreateProject(hasStages: true);
+        var design = project.AddStage(new StageName(UserId, "Design"));
+
+        Assert.Throws<ArgumentException>(() => project.RemoveStage(Guid.NewGuid()));
+        Assert.Same(design, Assert.Single(project.Stages));
+    }
+
+    [Fact]
     public void UpdateDetails_ReplacesDataAndSetsUpdatedAt_WithoutTouchingStages()
     {
         var userId = Guid.NewGuid();
