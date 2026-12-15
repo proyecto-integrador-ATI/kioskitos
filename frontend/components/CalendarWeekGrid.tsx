@@ -1,12 +1,12 @@
 import {
+  bannerLayout,
   blockGeometry,
   clipToDay,
   dayKey,
   HOUR_HEIGHT,
   hourRange,
-  isAllDayItem,
+  isBannerItem,
   isSameDay,
-  itemsOfDay,
   layoutColumns,
   longDayLabel,
   WEEKDAY_LABELS,
@@ -39,7 +39,9 @@ type CalendarWeekGridProps = {
  * is a labelled list, so screen readers get the blocks day by day and in time order.
  */
 export function CalendarWeekGrid({ days, items, now, onOpenTask }: CalendarWeekGridProps) {
-  const timed = items.filter((item) => !isAllDayItem(item));
+  // All-day and multi-day items go to the "all day" row as bars; the hour grid keeps the rest.
+  const timed = items.filter((item) => !isBannerItem(item));
+  const bars = bannerLayout(items, days);
   const { first, last } = hourRange(timed, days);
   const hours = Array.from({ length: last - first }, (_, i) => first + i);
   const bodyHeight = hours.length * HOUR_HEIGHT;
@@ -73,24 +75,41 @@ export function CalendarWeekGrid({ days, items, now, onOpenTask }: CalendarWeekG
         <div className="flex items-center justify-end border-t border-line pr-2 text-right text-caption leading-[14px] text-secondary">
           Todo el día
         </div>
-        {days.map((day) => {
-          const allDay = itemsOfDay(items, day).filter(isAllDayItem);
-          return (
-            <ul
-              key={dayKey(day)}
-              aria-label={`${longDayLabel(day)}, todo el día`}
-              className={`flex min-w-0 flex-col gap-1 border-t border-l border-line p-1 ${isSameDay(day, now) ? "bg-selected/40" : ""}`}
-            >
-              {allDay.map((item) =>
-                item.kind === "event" ? (
-                  <li key={item.id}>
-                    <CalendarEventBlock event={item.event} format="compact" />
-                  </li>
-                ) : null,
-              )}
-            </ul>
-          );
-        })}
+        <div className="relative col-span-7 min-w-0">
+          {/* Day columns behind the bars: borders and today's background. */}
+          <div aria-hidden="true" className="absolute inset-0 grid grid-cols-7">
+            {days.map((day) => (
+              <div
+                key={dayKey(day)}
+                className={`border-t border-l border-line ${isSameDay(day, now) ? "bg-selected/40" : ""}`}
+              />
+            ))}
+          </div>
+          {/* Each bar spans the columns of its days; bars that share a day stack in lanes. */}
+          <ul aria-label="Todo el día" className="relative grid grid-cols-7 gap-y-1 py-1">
+            {bars.map(({ item, first: column, span, lane, continuesBefore, continuesAfter }) => {
+              const ends = `${continuesBefore ? "rounded-l-none" : ""} ${continuesAfter ? "rounded-r-none" : ""}`;
+              return (
+                <li
+                  key={item.id}
+                  className={`min-w-0 ${continuesBefore ? "" : "pl-1"} ${continuesAfter ? "" : "pr-1"}`}
+                  style={{ gridColumn: `${column + 1} / span ${span}`, gridRow: lane + 1 }}
+                >
+                  {item.kind === "task" ? (
+                    <CalendarTaskBlock
+                      task={item.task}
+                      format="compact"
+                      onOpen={() => onOpenTask(item.task)}
+                      className={`w-full ${ends}`}
+                    />
+                  ) : (
+                    <CalendarEventBlock event={item.event} format="compact" className={`w-full ${ends}`} />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       </div>
 
       <div className={COLUMNS}>

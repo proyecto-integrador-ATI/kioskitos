@@ -209,10 +209,33 @@ export function allDayDates(startsAt: string, endsAt: string): string[] {
   return dates;
 }
 
-/** "09:00–11:00" in local time, 24-hour clock. */
+/**
+ * True when the span reaches past the midnight of the day it starts on. Ending exactly at the
+ * next midnight still counts as one day (the end is exclusive).
+ */
+export const isMultiDaySpan = (span: TimeSpan) => dayKey(span.start) !== dayKey(new Date(span.end.getTime() - 1));
+
+/** "12 dic", or "29 dic–31 dic" for an all-day event of several days (dates read in UTC, see allDayDates). */
+export function formatAllDayDates(startsAt: string, endsAt: string): string {
+  const dates = allDayDates(startsAt, endsAt);
+  const short = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1].slice(0, 3)}`;
+  if (dates.length === 0) return "";
+  const first = short(dates[0]);
+  return dates.length === 1 ? first : `${first}–${short(dates[dates.length - 1])}`;
+}
+
+/** "09:00" in local time, 24-hour clock. */
+export const formatTime = (d: Date) =>
+  `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+/**
+ * "09:00–11:00" in local time, 24-hour clock. A span over several days carries its dates:
+ * "29 dic 09:00–31 dic 10:00".
+ */
 export function formatTimeRange(span: TimeSpan): string {
-  const time = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  return `${time(span.start)}–${time(span.end)}`;
+  if (!isMultiDaySpan(span)) return `${formatTime(span.start)}–${formatTime(span.end)}`;
+  const dateTime = (d: Date) => `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)} ${formatTime(d)}`;
+  return `${dateTime(span.start)}–${dateTime(span.end)}`;
 }
 
 /** "Jueves 10 de diciembre": the name of a day column or month cell for screen readers. */
@@ -251,16 +274,153 @@ export function toCalendarItems(tasks: UserTask[], events: CalendarEvent[]): Cal
 export const isAllDayItem = (item: CalendarItem) => item.kind === "event" && item.allDay;
 
 /**
- * Items shown on a day: all-day events that cover it (read by UTC date, see allDayDates) first,
- * then the timed items that touch it, by start time.
+ * Items drawn as a bar across the days they cover, as Google Calendar does: all-day events and
+ * timed items that go past midnight. A tall block per day would hide when they start and end.
+ */
+export const isBannerItem = (item: CalendarItem) => isAllDayItem(item) || isMultiDaySpan(item);
+
+/** Whether the item covers that local day (all-day events by their UTC date, see allDayDates). */
+function coversDay(item: CalendarItem, day: Date): boolean {
+  if (item.kind === "event" && item.allDay) {
+    return allDayDates(item.event.startsAt, item.event.endsAt).includes(dayKey(day));
+  }
+  return clipToDay(item, day) !== null;
+}
+
+/**
+ * Items shown on a day: bars (all-day and multi-day items) that cover it first, then the items
+ * of that day alone; each group by start time.
  */
 export function itemsOfDay(items: CalendarItem[], day: Date): CalendarItem[] {
-  const key = dayKey(day);
-  const allDay = items.filter(
-    (item) => item.kind === "event" && item.allDay && allDayDates(item.event.startsAt, item.event.endsAt).includes(key),
-  );
-  const timed = items
-    .filter((item) => !isAllDayItem(item) && clipToDay(item, day) !== null)
-    .sort((a, b) => a.start.getTime() - b.start.getTime());
-  return [...allDay, ...timed];
+  const byStart = (a: CalendarItem, b: CalendarItem) => a.start.getTime() - b.start.getTime();
+  const onDay = items.filter((item) => coversDay(item, day));
+  return [...onDay.filter(isBannerItem).sort(byStart), ...onDay.filter((item) => !isBannerItem(item)).sort(byStart)];
 }
+
+/** A bar of the "all day" row: the columns it spans in the week and the row ("lane") it takes. */
+export type BannerBar = {
+  item: CalendarItem;
+  /** Index of the first day it covers in the visible days. */
+  first: number;
+  /** Number of consecutive days it covers. */
+  span: number;
+  lane: number;
+  /** It started before the first visible day / ends after the last one: drawn without that rounded end. */
+  continuesBefore: boolean;
+  continuesAfter: boolean;
+};
+
+/**
+ * Layout of the "all day" row: each bar spans the days it covers, and bars that share a day go
+ * in different lanes. Earlier and then longer bars take the upper lanes, as in Google Calendar.
+ */
+export function bannerLayout(items: CalendarItem[], days: Date[]): BannerBar[] {
+  const bars = items.filter(isBannerItem).flatMap((item) => {
+    const covered = days.flatMap((day, i) => (coversDay(item, day) ? [i] : []));
+    if (covered.length === 0) return [];
+    const first = covered[0];
+    const last = covered[covered.length - 1];
+    return [
+      {
+        item,
+        first,
+        span: last - first + 1,
+        lane: 0,
+        continuesBefore: first === 0 && coversDay(item, addDaysTo(days[0], -1)),
+        continuesAfter: last === days.length - 1 && coversDay(item, addDaysTo(days[last], 1)),
+      },
+    ];
+  });
+
+  bars.sort((a, b) => a.first - b.first || b.span - a.span || a.item.start.getTime() - b.item.start.getTime());
+  const laneEnds: number[] = []; // first free column of each lane
+  for (const bar of bars) {
+    let lane = laneEnds.findIndex((end) => end <= bar.first);
+    if (lane === -1) lane = laneEnds.length;
+    laneEnds[lane] = bar.first + bar.span;
+    bar.lane = lane;
+  }
+  return bars;
+}
+
+/** A one-day item of a month week row, in the lane (line of the cell) it takes. */
+export type PlacedItem = { item: CalendarItem; column: number; lane: number };
+
+/** Layout of one week row of the month view; only the lanes that fit are returned. */
+export type WeekRowLayout = {
+  /** Bars cut to the days shown (days of other months stay empty). */
+  bars: BannerBar[];
+  singles: PlacedItem[];
+  /** Per column: items of that day that did not fit, for "+N más". */
+  hidden: number[];
+};
+
+/**
+ * Month view, one week: bars (all-day and multi-day items) take the upper lanes across their
+ * days, as in Google Calendar; each day's other items fill its free lanes below, by start time.
+ * What falls past `lanes` is only counted, per day. `shown` leaves days of other months empty.
+ */
+export function weekRowLayout(
+  items: CalendarItem[],
+  days: Date[],
+  shown: (day: Date) => boolean,
+  lanes: number,
+): WeekRowLayout {
+  const hidden = days.map(() => 0);
+  const columns = days.flatMap((day, i) => (shown(day) ? [i] : []));
+  if (columns.length === 0) return { bars: [], singles: [], hidden };
+  const firstShown = columns[0];
+  const lastShown = columns[columns.length - 1];
+
+  const occupied: boolean[][] = []; // occupied[lane][column]
+  const isFree = (lane: number, from: number, to: number) => {
+    for (let c = from; c <= to; c++) if (occupied[lane]?.[c]) return false;
+    return true;
+  };
+  /** Takes the first lane free over the columns; returns it. */
+  const place = (from: number, to: number) => {
+    let lane = 0;
+    while (!isFree(lane, from, to)) lane++;
+    occupied[lane] ??= days.map(() => false);
+    for (let c = from; c <= to; c++) occupied[lane][c] = true;
+    return lane;
+  };
+
+  // Cut each bar to the days shown, then lay them out again: the cut may free lanes.
+  const cut = bannerLayout(items, days).flatMap((bar) => {
+    const last = bar.first + bar.span - 1;
+    const from = Math.max(bar.first, firstShown);
+    const to = Math.min(last, lastShown);
+    if (from > to) return [];
+    return [
+      {
+        ...bar,
+        first: from,
+        span: to - from + 1,
+        continuesBefore: bar.continuesBefore || from > bar.first,
+        continuesAfter: bar.continuesAfter || to < last,
+      },
+    ];
+  });
+  cut.sort((a, b) => a.first - b.first || b.span - a.span || a.item.start.getTime() - b.item.start.getTime());
+
+  const bars: BannerBar[] = [];
+  for (const bar of cut) {
+    const to = bar.first + bar.span - 1;
+    const lane = place(bar.first, to);
+    if (lane < lanes) bars.push({ ...bar, lane });
+    else for (let c = bar.first; c <= to; c++) hidden[c]++;
+  }
+
+  const singles: PlacedItem[] = [];
+  for (const column of columns) {
+    for (const item of itemsOfDay(items, days[column]).filter((i) => !isBannerItem(i))) {
+      const lane = place(column, column);
+      if (lane < lanes) singles.push({ item, column, lane });
+      else hidden[column]++;
+    }
+  }
+
+  return { bars, singles, hidden };
+}
+

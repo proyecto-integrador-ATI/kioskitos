@@ -91,17 +91,41 @@ describe("CalendarEventBlock", () => {
     expect(link).toHaveTextContent("Google Calendar");
   });
 
-  it("names an all-day event as such", () => {
+  it("names an all-day event as such, with its dates", () => {
+    render(
+      <>
+        <CalendarEventBlock
+          event={{ ...EVENT, title: "Feriado", isAllDay: true, startsAt: "2026-12-25T00:00:00Z", endsAt: "2026-12-26T00:00:00Z" }}
+          format="compact"
+        />
+        <CalendarEventBlock
+          event={{ ...EVENT, title: "Vacaciones", isAllDay: true, startsAt: "2026-12-28T00:00:00Z", endsAt: "2027-01-01T00:00:00Z" }}
+          format="compact"
+        />
+      </>,
+    );
+
+    expect(
+      screen.getByRole("link", { name: "Feriado, evento de Google Calendar, todo el día, 25 dic" }),
+    ).toHaveTextContent(/^Feriado$/);
+    expect(
+      screen.getByRole("link", { name: "Vacaciones, evento de Google Calendar, todo el día, 28 dic a 31 dic" }),
+    ).toBeInTheDocument();
+  });
+
+  it("gives a compact event over several days its dates and start time", () => {
+    const start = new Date(2026, 11, 29, 9);
+    const end = new Date(2026, 11, 31, 10);
     render(
       <CalendarEventBlock
-        event={{ ...EVENT, title: "Feriado", isAllDay: true, startsAt: "2026-12-25T00:00:00Z", endsAt: "2026-12-26T00:00:00Z" }}
+        event={{ ...EVENT, title: "Congreso", startsAt: start.toISOString(), endsAt: end.toISOString() }}
         format="compact"
       />,
     );
 
-    expect(screen.getByRole("link", { name: "Feriado, evento de Google Calendar, todo el día" })).toHaveTextContent(
-      /^Feriado$/,
-    );
+    expect(
+      screen.getByRole("link", { name: "Congreso, evento de Google Calendar, 29 dic 09:00 a 31 dic 10:00" }),
+    ).toHaveTextContent(/^09:00Congreso$/);
   });
 });
 

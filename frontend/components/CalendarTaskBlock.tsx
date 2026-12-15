@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { formatTimeRange, type TimeSpan } from "../services/calendar";
+import { formatTime, formatTimeRange, isMultiDaySpan, type TimeSpan } from "../services/calendar";
 import { STATUS_LABELS, type ProjectStatus } from "../services/projects";
 import type { UserTask } from "../services/tasks";
 
@@ -16,7 +16,7 @@ const STRIPES: Record<ProjectStatus, string> = {
 type CalendarTaskBlockProps = {
   /** A planned task: plannedStart and plannedEnd are set. */
   task: UserTask;
-  /** "timed" fills its slot in the week grid; "compact" is one line, for month cells. */
+  /** "timed" fills its slot in the week grid; "compact" is one line, for the "all day" row and month cells. */
   format?: "timed" | "compact";
   /** Writes the status as text; Figma turns it on for blocks of 2 h or more. */
   showStatus?: boolean;
@@ -66,8 +66,10 @@ export function CalendarTaskBlock({
     >
       <span aria-hidden="true" className={`w-1 shrink-0 self-stretch ${STRIPES[task.status]}`} />
       {format === "compact" ? (
-        <span className={`flex min-w-0 flex-1 items-center px-2 text-caption-strong ${textColor}`}>
-          <span className="truncate">{task.name}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-1 px-2">
+          {/* A bar over several days says when it starts, as Google Calendar does. */}
+          {isMultiDaySpan(span) && <span className="shrink-0 text-caption text-secondary">{formatTime(span.start)}</span>}
+          <span className={`truncate text-caption-strong ${textColor}`}>{task.name}</span>
         </span>
       ) : (
         <span className="flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden px-2 pt-1.5 pb-1">

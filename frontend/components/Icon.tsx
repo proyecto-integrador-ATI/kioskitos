@@ -16,6 +16,7 @@ export type IconName =
   | "equal"
   | "equal-inverse"
   | "grip"
+  | "chevron-left"
   | "chevron-right"
   | "search"
   | "calendar"

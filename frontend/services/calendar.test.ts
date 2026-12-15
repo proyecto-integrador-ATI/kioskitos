@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   allDayDates,
+  bannerLayout,
   blockGeometry,
   clipToDay,
   dayKey,
+  formatAllDayDates,
   formatTimeRange,
   HOUR_HEIGHT,
   hourRange,
+  isMultiDaySpan,
   itemsOfDay,
   layoutColumns,
   longDayLabel,
@@ -17,6 +20,7 @@ import {
   startOfWeek,
   toCalendarItems,
   visibleRange,
+  weekRowLayout,
   type TimeSpan,
 } from "./calendar";
 import type { CalendarEvent } from "./events";
@@ -196,6 +200,26 @@ describe("formatTimeRange", () => {
     expect(formatTimeRange(span(at(10, 9), at(10, 11, 30)))).toBe("09:00–11:30");
     expect(formatTimeRange(span(at(10, 14, 5), at(10, 16)))).toBe("14:05–16:00");
   });
+
+  it("adds the dates when the span goes past midnight", () => {
+    expect(formatTimeRange(span(at(29, 9), at(31, 10)))).toBe("29 dic 09:00–31 dic 10:00");
+    expect(formatTimeRange(span(at(31, 22), at(1, 2, 0, 0, 2027)))).toBe("31 dic 22:00–1 ene 02:00");
+  });
+});
+
+describe("isMultiDaySpan", () => {
+  it("is true only past the midnight of the first day", () => {
+    expect(isMultiDaySpan(span(at(10, 9), at(10, 18)))).toBe(false);
+    expect(isMultiDaySpan(span(at(10, 22), at(11)))).toBe(false); // ends exactly at midnight
+    expect(isMultiDaySpan(span(at(10, 22), at(11, 0, 30)))).toBe(true);
+  });
+});
+
+describe("formatAllDayDates", () => {
+  it("gives one date or the first and last", () => {
+    expect(formatAllDayDates("2026-12-25T00:00:00Z", "2026-12-26T00:00:00Z")).toBe("25 dic");
+    expect(formatAllDayDates("2026-12-30T00:00:00Z", "2027-01-02T00:00:00Z")).toBe("30 dic–1 ene");
+  });
 });
 
 describe("longDayLabel", () => {
@@ -242,3 +266,76 @@ describe("toCalendarItems and itemsOfDay", () => {
     ]);
   });
 });
+
+describe("itemsOfDay with items over several days", () => {
+  it("lists them first on every day they cover", () => {
+    const event = (id: string, start: Date, end: Date) =>
+      ({ id, title: id, startsAt: start.toISOString(), endsAt: end.toISOString(), isAllDay: false }) as CalendarEvent;
+    const items = toCalendarItems([], [event("morning", at(10, 8), at(10, 9)), event("trip", at(9, 9), at(11, 10))]);
+
+    expect(itemsOfDay(items, at(10)).map((i) => i.id)).toEqual(["event-trip", "event-morning"]);
+    expect(itemsOfDay(items, at(11)).map((i) => i.id)).toEqual(["event-trip"]);
+    expect(itemsOfDay(items, at(12))).toEqual([]);
+  });
+});
+
+describe("bannerLayout", () => {
+  const timedEvent = (id: string, start: Date, end: Date) =>
+    ({ id, title: id, startsAt: start.toISOString(), endsAt: end.toISOString(), isAllDay: false }) as CalendarEvent;
+  const week = visibleRange("week", at(10)).days;
+  const ids = (bars: ReturnType<typeof bannerLayout>) =>
+    bars.map((b) => [b.item.id, b.first, b.span, b.lane, b.continuesBefore, b.continuesAfter]);
+
+  it("spans each bar over its days and stacks the ones that share a day", () => {
+    const items = toCalendarItems(
+      [],
+      [
+        timedEvent("short", at(10, 9), at(10, 10)), // one day: stays in the hour grid
+        timedEvent("a", at(8, 9), at(10, 10)), // Tue–Thu
+        timedEvent("b", at(10, 20), at(11, 8)), // Thu–Fri, shares Thursday with a
+        timedEvent("c", at(12, 9), at(13, 10)), // Sat–Sun, lane 1 is free again
+        timedEvent("d", at(5, 9), at(15, 10)), // the whole week and beyond
+      ],
+    );
+
+    expect(ids(bannerLayout(items, week))).toEqual([
+      ["event-d", 0, 7, 0, true, true],
+      ["event-a", 1, 3, 1, false, false],
+      ["event-b", 3, 2, 2, false, false],
+      ["event-c", 5, 2, 1, false, false],
+    ]);
+  });
+});
+
+describe("weekRowLayout", () => {
+  const timedEvent = (id: string, start: Date, end: Date) =>
+    ({ id, title: id, startsAt: start.toISOString(), endsAt: end.toISOString(), isAllDay: false }) as CalendarEvent;
+  // Monday 28 December 2026 to Sunday 3 January 2027.
+  const week = visibleRange("week", at(28)).days;
+  const december = (day: Date) => day.getMonth() === 11;
+
+  it("puts bars on top, fills the free lanes with one-day items and counts the rest", () => {
+    const items = toCalendarItems(
+      [],
+      [
+        timedEvent("trip", at(29, 9), at(2, 10, 0, 0, 2027)), // Tue 29 – Sat 2, cut at the 31st
+        timedEvent("a", at(30, 8), at(30, 9)),
+        timedEvent("b", at(30, 10), at(30, 11)),
+        timedEvent("c", at(28, 10), at(28, 11)),
+        timedEvent("january", at(1, 10, 0, 0, 2027), at(1, 11, 0, 0, 2027)), // other month: left out
+      ],
+    );
+
+    const layout = weekRowLayout(items, week, december, 2);
+
+    expect(layout.bars.map((b) => [b.item.id, b.first, b.span, b.lane, b.continuesAfter])).toEqual([
+      ["event-trip", 1, 3, 0, true],
+    ]);
+    expect(layout.singles.map((s) => [s.item.id, s.column, s.lane])).toEqual([
+      ["event-c", 0, 0], // Monday is free on the first lane
+      ["event-a", 2, 1],
+    ]);
+    expect(layout.hidden).toEqual([0, 0, 1, 0, 0, 0, 0]); // "b" does not fit on Wednesday
+  });
+});
+

@@ -100,11 +100,50 @@ describe("CalendarWeekGrid", () => {
       />,
     );
 
-    const saturdayAllDay = within(screen.getByRole("list", { name: "Sábado 12 de diciembre, todo el día" }));
-    expect(saturdayAllDay.getByRole("link", { name: /^Viaje a Colonia/ })).toBeInTheDocument();
+    const allDay = within(screen.getByRole("list", { name: "Todo el día" }));
+    const bar = allDay.getByRole("link", { name: /^Viaje a Colonia, .*todo el día, 12 dic$/ });
+    // Saturday is the 6th column.
+    expect(bar.closest("li")).toHaveStyle({ gridColumn: "6 / span 1" });
     expect(screen.getByRole("list", { name: "Sábado 12 de diciembre" })).toBeEmptyDOMElement();
     expect(screen.getByRole("list", { name: "Jueves 10 de diciembre" })).toHaveAttribute("aria-current", "date");
     expect(screen.getByRole("list", { name: "Lunes 7 de diciembre" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("draws items that go past midnight as bars across their days, not in the hour grid", () => {
+    render(
+      <CalendarWeekGrid
+        days={WEEK}
+        items={toCalendarItems(
+          [task("t1", "Entrega nocturna", 8, 22, 23)],
+          [
+            event("e1", "Congreso", local(8, 9), local(10, 10)),
+            event("e2", "Retiro", local(9, 9), local(16, 18)),
+            event("e3", "Viaje", local(5, 8), local(7, 20)),
+          ],
+        )}
+        now={NOW}
+        onOpenTask={() => {}}
+      />,
+    );
+
+    const allDay = within(screen.getByRole("list", { name: "Todo el día" }));
+    const congreso = allDay.getByRole("link", { name: /^Congreso, .*8 dic 09:00 a 10 dic 10:00$/ }).closest("li");
+    // Tuesday to Thursday, first lane.
+    expect(congreso).toHaveStyle({ gridColumn: "2 / span 3", gridRow: "1" });
+    // Overlaps the Congreso on Wednesday and Thursday: next lane; it goes on after Sunday.
+    const retiro = allDay.getByRole("link", { name: /^Retiro/ });
+    expect(retiro.closest("li")).toHaveStyle({ gridColumn: "3 / span 5", gridRow: "2" });
+    expect(retiro).toHaveClass("rounded-r-none");
+    // Started the week before: only Monday, squared on the left. Free lane 1 on Monday.
+    const viaje = allDay.getByRole("link", { name: /^Viaje/ });
+    expect(viaje.closest("li")).toHaveStyle({ gridColumn: "1 / span 1", gridRow: "1" });
+    expect(viaje).toHaveClass("rounded-l-none");
+
+    // A task inside one evening stays in the hour grid; the bars leave the day columns empty.
+    expect(screen.getByRole("list", { name: "Martes 8 de diciembre" })).toHaveTextContent("Entrega nocturna");
+    expect(screen.getByRole("list", { name: "Miércoles 9 de diciembre" })).toBeEmptyDOMElement();
+    // The bars do not stretch the hours to midnight.
+    expect(screen.queryByText("00:00")).not.toBeInTheDocument();
   });
 
   it("stretches the hours to show an early task", () => {
@@ -140,14 +179,52 @@ describe("CalendarMonthGrid", () => {
       />,
     );
 
+    // The all-day event is a bar on the first lane; the day's items follow by time and only
+    // Bocetos web fits: Llamada and Diseño de inicio are counted in "+2 más".
+    const bars = within(screen.getByRole("list", { name: "Todo el día, semana del lunes 7 de diciembre" }));
+    expect(bars.getByRole("link", { name: /^Feriado/ }).closest("li")).toHaveStyle({ gridColumn: "4 / span 1", gridRow: "2" });
     const thursday = within(screen.getByRole("region", { name: "Jueves 10 de diciembre" }));
-    // All-day first, then by time: Feriado, Bocetos web; Llamada and Diseño de inicio are hidden.
-    expect(thursday.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Feriado", "Bocetos web"]);
+    expect(thursday.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Bocetos web"]);
+    expect(thursday.getByRole("listitem")).toHaveStyle({ gridRow: "3" });
     await userEvent.click(thursday.getByRole("button", { name: /^Bocetos web/ }));
     expect(onOpenTask).toHaveBeenCalledWith(bocetos);
 
     await userEvent.click(thursday.getByRole("button", { name: "Ver 2 más del jueves 10 de diciembre" }));
     expect(onShowDay).toHaveBeenCalledWith(new Date(2026, 11, 10));
+  });
+
+  it("draws items over several days as bars, cut at the end of the month", () => {
+    render(
+      <CalendarMonthGrid
+        days={MONTH}
+        month={NOW}
+        items={toCalendarItems(
+          [],
+          [
+            event("e1", "Congreso", local(29, 9), new Date(2027, 0, 2, 10).toISOString()),
+            event("e2", "Retiro", local(12, 9), local(15, 18)),
+          ],
+        )}
+        now={NOW}
+        onOpenTask={() => {}}
+        onShowDay={() => {}}
+      />,
+    );
+
+    // Tuesday 29 to Thursday 31 only: 1 and 2 January belong to the next month.
+    const lastWeek = within(screen.getByRole("list", { name: "Todo el día, semana del lunes 28 de diciembre" }));
+    const congreso = lastWeek.getByRole("link", { name: /^Congreso, .*29 dic 09:00 a 2 ene 10:00$/ });
+    expect(congreso.closest("li")).toHaveStyle({ gridColumn: "2 / span 3" });
+    expect(congreso).toHaveClass("rounded-r-none");
+    expect(congreso).toHaveTextContent("09:00Congreso");
+
+    // Saturday 12 to Tuesday 15: one piece per week, squared where it goes on.
+    const first = within(screen.getByRole("list", { name: "Todo el día, semana del lunes 7 de diciembre" }));
+    expect(first.getByRole("link", { name: /^Retiro/ }).closest("li")).toHaveStyle({ gridColumn: "6 / span 2" });
+    expect(first.getByRole("link", { name: /^Retiro/ })).toHaveClass("rounded-r-none");
+    const second = within(screen.getByRole("list", { name: "Todo el día, semana del lunes 14 de diciembre" }));
+    expect(second.getByRole("link", { name: /^Retiro/ }).closest("li")).toHaveStyle({ gridColumn: "1 / span 2" });
+    expect(second.getByRole("link", { name: /^Retiro/ })).toHaveClass("rounded-l-none");
   });
 
   it("marks today and leaves the days of other months empty", () => {

@@ -1,12 +1,12 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { formatTimeRange } from "../services/calendar";
+import { formatAllDayDates, formatTime, formatTimeRange, isMultiDaySpan } from "../services/calendar";
 import type { CalendarEvent } from "../services/events";
 import { Icon } from "./Icon";
 
 type CalendarEventBlockProps = {
   event: CalendarEvent;
-  /** "timed" fills its slot in the week grid; "compact" is one line, for all-day rows and month cells. */
+  /** "timed" fills its slot in the week grid; "compact" is one line, for the "all day" row and month cells. */
   format?: "timed" | "compact";
   className?: string;
   style?: CSSProperties;
@@ -18,9 +18,13 @@ type CalendarEventBlockProps = {
  * It links to the event detail.
  */
 export function CalendarEventBlock({ event, format = "timed", className = "", style }: CalendarEventBlockProps) {
+  const span = { start: new Date(event.startsAt), end: new Date(event.endsAt) };
+  // The dates matter in the "all day" row, where a bar is not inside a day column.
   const when = event.isAllDay
-    ? "todo el día"
-    : formatTimeRange({ start: new Date(event.startsAt), end: new Date(event.endsAt) });
+    ? `todo el día, ${formatAllDayDates(event.startsAt, event.endsAt)}`
+    : formatTimeRange(span);
+  // A bar over several days says when it starts, as Google Calendar does.
+  const startTime = !event.isAllDay && isMultiDaySpan(span) ? formatTime(span.start) : null;
 
   return (
     <Link
@@ -35,6 +39,7 @@ export function CalendarEventBlock({ event, format = "timed", className = "", st
       {format === "compact" ? (
         <>
           <Icon name="calendar" size={12} />
+          {startTime && <span className="shrink-0 text-caption text-secondary">{startTime}</span>}
           <span className="min-w-0 flex-1 truncate text-caption-strong text-green">{event.title}</span>
         </>
       ) : (
