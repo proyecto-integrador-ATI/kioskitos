@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { AppShell } from "../../../components/AppShell";
+import { DeleteEventButton } from "../../../components/DeleteEventButton";
 import { EventDoneBadge, EventSyncPanel } from "../../../components/EventSyncStatus";
 import { LoadError, Loading, Notice } from "../../../components/Feedback";
 import { PageHeader } from "../../../components/PageHeader";
@@ -71,7 +72,18 @@ function EventDetail() {
         title={event.title}
         breadcrumb={breadcrumb}
         badge={event.isDone && <EventDoneBadge />}
-        actions={<ScheduleEventButton />}
+        actions={
+          <>
+            <DeleteEventButton
+              eventId={event.id}
+              eventTitle={event.title}
+              inGoogle={event.googleEventId !== null}
+              // replace: going back must not reopen the deleted event.
+              onDeleted={() => router.replace("/planning")}
+            />
+            <ScheduleEventButton />
+          </>
+        }
       />
       {notice && <Notice>{notice}</Notice>}
 

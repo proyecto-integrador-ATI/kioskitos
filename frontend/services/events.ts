@@ -94,6 +94,10 @@ export function listEvents(filter: EventListFilter = {}) {
 export const syncEvent = (id: string) =>
   apiFetch<CalendarEvent>(`/api/events/${id}/sync`, { method: "POST", headers: authHeaders() });
 
+/** Deletes the event in Google Calendar and in Kioskitos. If Google fails, nothing is deleted. */
+export const deleteEvent = (id: string) =>
+  apiFetch<void>(`/api/events/${id}`, { method: "DELETE", headers: authHeaders() });
+
 export type EventDates = {
   isAllDay: boolean;
   startDate: string; // "YYYY-MM-DD"
@@ -193,5 +197,23 @@ export function createEventErrorMessage(err: unknown): string {
   if (errorCode && CREATE_ERROR_MESSAGES[errorCode]) return CREATE_ERROR_MESSAGES[errorCode];
   if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
   if (err.status === 400) return CREATE_ERROR_MESSAGES.invalid_data;
+  return fallback;
+}
+
+const DELETE_ERROR_MESSAGES: Record<string, string> = {
+  event_not_found: "Este evento ya no existe.",
+  google_reconnect_required:
+    "Google ya no nos deja usar tu calendario, así que no eliminamos el evento. Volvé a conectar Google Calendar desde tu perfil y probá de nuevo.",
+  google_unavailable: "Google Calendar no respondió, así que no eliminamos el evento. Probá de nuevo en un rato.",
+  event_changed: "El evento cambió mientras lo mirabas. Recargá la página para ver los últimos datos.",
+};
+
+/** Spanish message for a failed deleteEvent. */
+export function deleteEventErrorMessage(err: unknown): string {
+  const fallback = "No pudimos eliminar el evento. Probá de nuevo.";
+  if (!(err instanceof ApiError)) return fallback;
+  const errorCode = err.problem?.errorCode;
+  if (errorCode && DELETE_ERROR_MESSAGES[errorCode]) return DELETE_ERROR_MESSAGES[errorCode];
+  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
   return fallback;
 }
