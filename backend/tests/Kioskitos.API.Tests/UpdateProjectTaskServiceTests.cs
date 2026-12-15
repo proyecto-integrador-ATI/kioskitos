@@ -52,8 +52,9 @@ public sealed class UpdateProjectTaskServiceTests
         string name = "Landing",
         ProjectStatus status = ProjectStatus.InProgress,
         decimal? estimatedHours = 6,
-        string[]? tags = null) =>
-        new(stageId, name, "New description", status, estimatedHours,
+        string[]? tags = null,
+        TaskPriority priority = TaskPriority.High) =>
+        new(stageId, name, "New description", status, priority, estimatedHours,
             new DateOnly(2027, 5, 1), HasDeliverable: true, "New comments", tags ?? []);
 
     [Fact]
@@ -71,10 +72,27 @@ public sealed class UpdateProjectTaskServiceTests
         Assert.Equal(project.Stages.Single().Id, task.StageId);
         Assert.Equal("Landing", task.Name);
         Assert.Equal(ProjectStatus.InProgress, task.Status);
+        Assert.Equal(TaskPriority.High, task.Priority);
         Assert.Equal(6, task.EstimatedHours);
         Assert.Equal(0, task.LoggedHours);
         Assert.Null(result.Task!.StageId);
+        Assert.Equal(TaskPriority.High, result.Task.Priority);
         Assert.Equal("New comments", result.Task.Comments);
+    }
+
+    [Fact]
+    public async Task Update_WithUndefinedPriority_ReturnsInvalidDataAndKeepsTask()
+    {
+        var project = SavedProject();
+        var task = await SavedTask(project.Stages.Single());
+        var saves = _tasks.SaveChangesCalls;
+
+        var result = await CreateService().UpdateAsync(
+            UserId, project.Id, task.Id, Command(priority: (TaskPriority)42), CancellationToken.None);
+
+        Assert.Equal(UpdateProjectTaskError.InvalidData, result.Error);
+        Assert.Equal(saves, _tasks.SaveChangesCalls);
+        Assert.Equal(TaskPriority.Medium, task.Priority);
     }
 
     [Fact]
