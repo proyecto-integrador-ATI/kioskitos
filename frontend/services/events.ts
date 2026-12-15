@@ -55,6 +55,9 @@ export type CreateEventInput = {
   link?: { type: EventLinkType; id: string };
 };
 
+/** Edits replace the whole event: a missing link removes it. */
+export type UpdateEventInput = CreateEventInput & { isDone: boolean };
+
 const authHeaders = () => ({ Authorization: `Bearer ${getToken()}` });
 
 export const createEvent = (input: CreateEventInput) =>
@@ -94,6 +97,25 @@ export function listEvents(filter: EventListFilter = {}) {
 export const syncEvent = (id: string) =>
   apiFetch<CalendarEvent>(`/api/events/${id}/sync`, { method: "POST", headers: authHeaders() });
 
+/**
+ * Saves the changes and updates the event in Google Calendar. If Google fails the change is still
+ * saved and the event comes back pending, with the reason.
+ */
+export const updateEvent = (id: string, input: UpdateEventInput) =>
+  apiFetch<CalendarEvent>(`/api/events/${id}`, {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+
+/** Marks the event as done or not. It does not touch Google Calendar. */
+export const setEventDone = (id: string, isDone: boolean) =>
+  apiFetch<CalendarEvent>(`/api/events/${id}/done`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify({ isDone }),
+  });
+
 export type EventDates = {
   isAllDay: boolean;
   startDate: string; // "YYYY-MM-DD"
@@ -120,6 +142,25 @@ export function toEventDates(dates: EventDates): Pick<CreateEventInput, "startsA
     startsAt: new Date(`${dates.startDate}T${dates.startTime}`).toISOString(),
     endsAt: new Date(`${dates.endDate}T${dates.endTime}`).toISOString(),
   };
+}
+
+/**
+ * The inverse of toEventDates, to fill the form with an event. All-day events give their last day as
+ * the end (the API's is exclusive) and the default hours, used if the user turns all-day off.
+ */
+export function fromEventDates(event: Pick<CalendarEvent, "startsAt" | "endsAt" | "isAllDay">): EventDates {
+  if (event.isAllDay) {
+    return {
+      isAllDay: true,
+      startDate: event.startsAt.slice(0, 10),
+      startTime: "09:00",
+      endDate: addDays(event.endsAt.slice(0, 10), -1),
+      endTime: "10:00",
+    };
+  }
+  const start = new Date(event.startsAt);
+  const end = new Date(event.endsAt);
+  return { isAllDay: false, startDate: todayIso(start), startTime: time(start), endDate: todayIso(end), endTime: time(end) };
 }
 
 /** "Martes 22 dic 2026, 10:00 – 11:00", "Martes 22 dic 2026 · Todo el día" or a range of days. */
@@ -179,19 +220,27 @@ export const SYNC_ERROR_MESSAGES: Record<EventSyncError, { message: string; reco
   },
 };
 
-const CREATE_ERROR_MESSAGES: Record<string, string> = {
+const EVENT_ERROR_MESSAGES: Record<string, string> = {
   link_not_found: "No encontramos lo que elegiste para vincular. Elegí otro.",
   invalid_dates: "El evento tiene que terminar después de empezar.",
   invalid_data: "Revisá los datos del evento.",
+  event_not_found: "El evento ya no existe.",
+  event_changed: "El evento cambió mientras lo editabas. Recargá la página y probá de nuevo.",
 };
 
-/** Spanish message for a failed createEvent. */
-export function createEventErrorMessage(err: unknown): string {
-  const fallback = "No pudimos crear el evento. Probá de nuevo.";
+function eventErrorMessage(err: unknown, fallback: string): string {
   if (!(err instanceof ApiError)) return fallback;
   const errorCode = err.problem?.errorCode;
-  if (errorCode && CREATE_ERROR_MESSAGES[errorCode]) return CREATE_ERROR_MESSAGES[errorCode];
+  if (errorCode && EVENT_ERROR_MESSAGES[errorCode]) return EVENT_ERROR_MESSAGES[errorCode];
   if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
-  if (err.status === 400) return CREATE_ERROR_MESSAGES.invalid_data;
+  if (err.status === 400) return EVENT_ERROR_MESSAGES.invalid_data;
   return fallback;
 }
+
+/** Spanish message for a failed createEvent. */
+export const createEventErrorMessage = (err: unknown) =>
+  eventErrorMessage(err, "No pudimos crear el evento. Probá de nuevo.");
+
+/** Spanish message for a failed updateEvent or setEventDone. */
+export const updateEventErrorMessage = (err: unknown) =>
+  eventErrorMessage(err, "No pudimos guardar los cambios. Probá de nuevo.");
