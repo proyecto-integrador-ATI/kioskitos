@@ -1,0 +1,194 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  allDayDates,
+  blockGeometry,
+  clipToDay,
+  dayKey,
+  formatTimeRange,
+  HOUR_HEIGHT,
+  hourRange,
+  layoutColumns,
+  MIN_BLOCK_HEIGHT,
+  periodLabel,
+  shiftAnchor,
+  startOfWeek,
+  visibleRange,
+  type TimeSpan,
+} from "./calendar";
+
+// Local dates: these tests hold in any time zone.
+const at = (day: number, hour = 0, minute = 0, month = 11, year = 2026) => new Date(year, month, day, hour, minute);
+const span = (start: Date, end: Date): TimeSpan => ({ start, end });
+
+describe("startOfWeek", () => {
+  it("goes back to Monday, also from a Sunday", () => {
+    expect(dayKey(startOfWeek(at(10, 15)))).toBe("2026-12-07"); // Thursday
+    expect(dayKey(startOfWeek(at(13)))).toBe("2026-12-07"); // Sunday
+    expect(dayKey(startOfWeek(at(7)))).toBe("2026-12-07"); // Monday itself
+    expect(startOfWeek(at(10, 15)).getHours()).toBe(0);
+  });
+});
+
+describe("visibleRange", () => {
+  it("shows Monday to Sunday in the week view", () => {
+    const range = visibleRange("week", at(10, 15));
+
+    expect(range.days.map(dayKey)).toEqual([
+      "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13",
+    ]);
+    expect(range.start).toEqual(at(7));
+    expect(range.end).toEqual(at(14));
+  });
+
+  it("shows whole weeks around the month in the month view", () => {
+    const range = visibleRange("month", at(10));
+
+    // December 2026 starts on Tuesday 1 and ends on Thursday 31 (Figma "Mes": 30 nov – 3 ene).
+    expect(dayKey(range.start)).toBe("2026-11-30");
+    expect(dayKey(range.end)).toBe("2027-01-04");
+    expect(range.days).toHaveLength(35);
+  });
+
+  it("keeps every day at midnight across a daylight saving change", () => {
+    // Europe moves its clocks on Sunday 28 March 2027 (run with TZ=Europe/Madrid to exercise it).
+    const range = visibleRange("week", at(25, 12, 0, 2, 2027));
+
+    expect(range.days.map(dayKey)).toEqual([
+      "2027-03-22", "2027-03-23", "2027-03-24", "2027-03-25", "2027-03-26", "2027-03-27", "2027-03-28",
+    ]);
+    expect(range.days.every((d) => d.getHours() === 0)).toBe(true);
+    expect(dayKey(range.end)).toBe("2027-03-29");
+  });
+
+  it("uses six rows when the month needs them", () => {
+    // August 2027 starts on Sunday and ends on Tuesday.
+    expect(visibleRange("month", at(15, 0, 0, 7, 2027)).days).toHaveLength(42);
+  });
+});
+
+describe("shiftAnchor", () => {
+  it("moves a week or a month, across years", () => {
+    expect(dayKey(shiftAnchor("week", at(10), 1))).toBe("2026-12-14");
+    expect(dayKey(shiftAnchor("week", at(10), -1))).toBe("2026-11-30");
+    expect(dayKey(shiftAnchor("month", at(31), 1))).toBe("2027-01-01");
+    expect(dayKey(shiftAnchor("month", at(10, 0, 0, 0, 2027), -1))).toBe("2026-12-01");
+  });
+});
+
+describe("periodLabel", () => {
+  it("names the week inside one month", () => {
+    expect(periodLabel("week", at(10))).toBe("7 – 13 de diciembre de 2026");
+  });
+
+  it("names a week across two months or two years", () => {
+    expect(periodLabel("week", at(2))).toBe("30 de noviembre – 6 de diciembre de 2026");
+    expect(periodLabel("week", at(31))).toBe("28 de diciembre de 2026 – 3 de enero de 2027");
+  });
+
+  it("names the month with a capital letter", () => {
+    expect(periodLabel("month", at(10))).toBe("Diciembre de 2026");
+  });
+});
+
+describe("clipToDay", () => {
+  it("keeps the part of the span inside the day", () => {
+    expect(clipToDay(span(at(10, 9), at(10, 11)), at(10))).toEqual(span(at(10, 9), at(10, 11)));
+    expect(clipToDay(span(at(9, 22), at(10, 2)), at(10))).toEqual(span(at(10), at(10, 2)));
+    expect(clipToDay(span(at(9, 22), at(10, 2)), at(9))).toEqual(span(at(9, 22), at(10)));
+  });
+
+  it("returns null when the span only touches the day's edge", () => {
+    expect(clipToDay(span(at(9, 22), at(10)), at(10))).toBeNull();
+    expect(clipToDay(span(at(11), at(11, 1)), at(10))).toBeNull();
+  });
+});
+
+describe("hourRange", () => {
+  const days = visibleRange("week", at(10)).days;
+
+  it("is 08–19 when everything fits", () => {
+    expect(hourRange([span(at(10, 9), at(10, 11))], days)).toEqual({ first: 8, last: 19 });
+  });
+
+  it("stretches to whole hours to show early and late items", () => {
+    expect(hourRange([span(at(8, 7, 30), at(8, 8, 30)), span(at(11, 19), at(11, 20, 15))], days)).toEqual({
+      first: 7,
+      last: 21,
+    });
+  });
+
+  it("ignores items outside the visible days", () => {
+    expect(hourRange([span(at(20, 5), at(20, 6))], days)).toEqual({ first: 8, last: 19 });
+  });
+
+  it("goes to midnight for an item that crosses it", () => {
+    expect(hourRange([span(at(10, 22), at(11, 1))], days)).toEqual({ first: 0, last: 24 });
+  });
+});
+
+describe("blockGeometry", () => {
+  it("places the block by its start and sizes it by its length", () => {
+    expect(blockGeometry(span(at(10, 9), at(10, 11)), at(10), 8)).toEqual({ top: HOUR_HEIGHT, height: 2 * HOUR_HEIGHT });
+    expect(blockGeometry(span(at(10, 10, 30), at(10, 11)), at(10), 8)).toEqual({
+      top: 2.5 * HOUR_HEIGHT,
+      height: HOUR_HEIGHT / 2,
+    });
+  });
+
+  it("keeps very short blocks readable", () => {
+    expect(blockGeometry(span(at(10, 9), at(10, 9, 10)), at(10), 8).height).toBe(MIN_BLOCK_HEIGHT);
+  });
+});
+
+describe("layoutColumns", () => {
+  const block = (name: string, start: Date, end: Date) => ({ name, start, end });
+  const columnsOf = (items: ReturnType<typeof block>[]) =>
+    Object.fromEntries(layoutColumns(items).map((p) => [p.item.name, [p.column, p.columns]]));
+
+  it("gives the whole width to blocks that do not overlap", () => {
+    expect(columnsOf([block("a", at(10, 9), at(10, 10)), block("b", at(10, 10), at(10, 11))])).toEqual({
+      a: [0, 1],
+      b: [0, 1],
+    });
+  });
+
+  it("puts overlapping blocks side by side and reuses freed columns", () => {
+    expect(
+      columnsOf([
+        block("a", at(10, 9), at(10, 12)),
+        block("b", at(10, 10), at(10, 11)),
+        block("c", at(10, 11), at(10, 13)), // starts when b ends: takes b's column
+        block("d", at(10, 14), at(10, 15)), // a new group, alone
+      ]),
+    ).toEqual({ a: [0, 2], b: [1, 2], c: [1, 2], d: [0, 1] });
+  });
+
+  it("counts every column of a chain of overlaps", () => {
+    expect(
+      columnsOf([
+        block("a", at(10, 9), at(10, 11)),
+        block("b", at(10, 9, 30), at(10, 11)),
+        block("c", at(10, 10), at(10, 11)),
+      ]),
+    ).toEqual({ a: [0, 3], b: [1, 3], c: [2, 3] });
+  });
+});
+
+describe("allDayDates", () => {
+  it("reads the days in UTC with an exclusive end", () => {
+    expect(allDayDates("2026-12-12T00:00:00Z", "2026-12-13T00:00:00Z")).toEqual(["2026-12-12"]);
+    expect(allDayDates("2026-12-30T00:00:00Z", "2027-01-02T00:00:00Z")).toEqual([
+      "2026-12-30",
+      "2026-12-31",
+      "2027-01-01",
+    ]);
+  });
+});
+
+describe("formatTimeRange", () => {
+  it("uses the 24-hour clock with two digits", () => {
+    expect(formatTimeRange(span(at(10, 9), at(10, 11, 30)))).toBe("09:00–11:30");
+    expect(formatTimeRange(span(at(10, 14, 5), at(10, 16)))).toBe("14:05–16:00");
+  });
+});

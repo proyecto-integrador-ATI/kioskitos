@@ -123,6 +123,35 @@ export function taskSummary(task: Pick<ProjectTask, "estimatedHours" | "hasDeliv
 /** Finished and discarded tasks are no longer pending. */
 export const isPending = (task: Pick<ProjectTask, "status">) =>
   task.status !== "Finished" && task.status !== "Discarded";
+/** A task of any of the user's projects, as the planning screen shows it (GET /api/tasks). */
+export type UserTask = {
+  id: string;
+  name: string;
+  projectId: string;
+  projectName: string;
+  clientName: string;
+  stageId: string | null; // null for the generic stage of projects without stages
+  stageName: string | null;
+  status: ProjectStatus;
+  priority: TaskPriority;
+  dueDate: string | null; // "YYYY-MM-DD"
+  plannedStart: string | null; // UTC instant, e.g. "2026-12-16T12:00:00Z"
+  plannedEnd: string | null;
+};
+
+/**
+ * Planned tasks whose slot overlaps [from, to), ordered by start. The dates travel as UTC
+ * ("...Z") so no "+" offset can be misread as a space in the query string.
+ */
+export const listPlannedTasks = (from: Date, to: Date) => {
+  const params = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
+  return apiFetch<UserTask[]>(`/api/tasks?${params}`, { headers: authHeaders() });
+};
+
+/** Pending tasks without a slot, ordered by priority (highest first), due date and name. */
+export const listUnplannedTasks = () =>
+  apiFetch<UserTask[]>("/api/tasks?unplanned=true", { headers: authHeaders() });
+
 /** Same fields as when creating; logged hours are never sent, they come from time logging. */
 export type UpdateTaskInput = CreateTaskInput;
 
