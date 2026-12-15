@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import { Controller, useForm, useWatch, type RegisterOptions } from "react-hook-form";
 import { z } from "zod";
@@ -14,6 +15,7 @@ import {
   type CreateEventInput,
   type EventLinkType,
 } from "../services/events";
+import { getGoogleCalendarStatus, type GoogleCalendarStatus } from "../services/googleCalendar";
 import { getProject, listProjects } from "../services/projects";
 import { listProjectTasks } from "../services/tasks";
 import { Button } from "./Button";
@@ -166,6 +168,42 @@ function useLinkOptions(linkType: FormInput["linkType"], projectId: string) {
   return { projects, entityOptions, error };
 }
 
+/** Google Calendar connection status, or null while loading or if it could not be checked. */
+function useCalendarStatus() {
+  const [status, setStatus] = useState<GoogleCalendarStatus | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    // Without a status the form shows no warning: the result of creating the event still says it.
+    getGoogleCalendarStatus()
+      .then((r) => current && setStatus(r.status))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  return status;
+}
+
+/** Warns before saving that the event will stay pending because Google Calendar is not usable. */
+function PendingSyncWarning({ status }: { status: Exclude<GoogleCalendarStatus, "Connected"> }) {
+  const reconnect = status === "NeedsReconnect";
+  return (
+    <div role="status" className="flex flex-col gap-1 rounded-md border border-line bg-selected px-3 py-2 text-small text-green">
+      <p>
+        {reconnect
+          ? "Tu conexión con Google Calendar dejó de funcionar."
+          : "Todavía no conectaste Google Calendar."}{" "}
+        El evento se va a guardar en Kioskitos, pero va a quedar pendiente de sincronizar.
+      </p>
+      <Link href="/profile" className="w-fit underline">
+        {reconnect ? "Volver a conectar Google Calendar" : "Conectar Google Calendar"}
+      </Link>
+    </div>
+  );
+}
+
 /**
  * Fields of the event modal ("Nuevo evento" and "Agendar evento"), with the link selector
  * (type + entity). The ids are prefixed because the modal opens over pages with their own forms.
@@ -189,6 +227,7 @@ export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: Ev
   const linkType = useWatch({ control, name: "linkType" });
   const linkProjectId = useWatch({ control, name: "linkProjectId" });
   const { projects, entityOptions, error: listError } = useLinkOptions(linkType, linkProjectId);
+  const calendarStatus = useCalendarStatus();
 
   async function submit(data: FormOutput) {
     setSubmitError(null);
@@ -320,6 +359,8 @@ export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: Ev
         </div>
         {listError && <Alert>{listError}</Alert>}
       </fieldset>
+
+      {calendarStatus && calendarStatus !== "Connected" && <PendingSyncWarning status={calendarStatus} />}
 
       {submitError && <Alert>{submitError}</Alert>}
 

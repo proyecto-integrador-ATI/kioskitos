@@ -28,4 +28,10 @@ public sealed class GoogleCalendarConnection
         GrantedScopes = grantedScopes;
         ConnectedAt = DateTime.UtcNow;
     }
+
+    public void ReplaceCalendar(string calendarId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(calendarId);
+        CalendarId = calendarId;
+    }
 }

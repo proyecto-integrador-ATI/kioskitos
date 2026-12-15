@@ -17,6 +17,20 @@ public interface IGoogleCalendarGateway
 
     /// <summary>Creates a secondary calendar and returns its id.</summary>
     Task<string> CreateCalendarAsync(string refreshToken, string name, CancellationToken ct);
+
+    /// <summary>
+    /// Checks that the refresh token still works and that the calendar still exists.
+    /// Google failures are returned as a status instead of thrown.
+    /// </summary>
+    Task<GoogleCalendarCheckStatus> CheckCalendarAsync(string refreshToken, string calendarId, CancellationToken ct);
+}
+
+public enum GoogleCalendarCheckStatus
+{
+    Available,
+    AuthorizationRevoked,
+    CalendarNotFound,
+    Unavailable
 }
 
 /// <summary>

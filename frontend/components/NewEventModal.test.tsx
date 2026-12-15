@@ -36,8 +36,10 @@ const CREATED = {
 };
 
 /** Answers the form's GETs and the POST with createEvent. */
-function mockApi(createEvent: () => Promise<unknown>) {
+function mockApi(createEvent: () => Promise<unknown>, calendarStatus: () => Promise<unknown> = () =>
+  Promise.resolve({ status: "Connected", calendarId: "cal" })) {
   apiFetch.mockImplementation((path: string, init?: RequestInit) => {
+    if (path === "/api/google-calendar/status") return calendarStatus();
     if (path === "/api/clients") return Promise.resolve([{ id: "c1", name: "Luna Café" }]);
     if (path === "/api/projects") return Promise.resolve([{ id: "p1", name: "Website", clientName: "Luna Café" }]);
     if (path === "/api/projects/p1") return Promise.resolve(PROJECT);
@@ -205,5 +207,50 @@ describe("NewEventModal", () => {
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(apiFetch).not.toHaveBeenCalledWith("/api/events", expect.anything());
+  });
+
+  it("warns that the event will stay pending when Google Calendar is not connected", async () => {
+    mockApi(
+      () => Promise.resolve(CREATED),
+      () => Promise.resolve({ status: "NotConnected", calendarId: null }),
+    );
+    const user = userEvent.setup();
+    render(<ScheduleEventButton />);
+
+    await user.click(screen.getByRole("button", { name: "Nuevo evento" }));
+
+    expect(await screen.findByText(/Todavía no conectaste Google Calendar/)).toHaveTextContent(
+      "va a quedar pendiente de sincronizar",
+    );
+    expect(screen.getByRole("link", { name: "Conectar Google Calendar" })).toHaveAttribute("href", "/profile");
+  });
+
+  it("asks to reconnect when the Google Calendar connection stopped working", async () => {
+    mockApi(
+      () => Promise.resolve(CREATED),
+      () => Promise.resolve({ status: "NeedsReconnect", calendarId: "cal" }),
+    );
+    const user = userEvent.setup();
+    render(<ScheduleEventButton link={{ type: "Project", id: "p1" }} />);
+
+    await user.click(screen.getByRole("button", { name: "Agendar evento" }));
+
+    expect(await screen.findByText(/dejó de funcionar/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Volver a conectar Google Calendar" })).toHaveAttribute("href", "/profile");
+  });
+
+  it("shows no warning when the status cannot be checked", async () => {
+    mockApi(
+      () => Promise.resolve(CREATED),
+      () => Promise.reject(new ApiError(503, { errorCode: "google_unavailable" })),
+    );
+    const user = userEvent.setup();
+    render(<ScheduleEventButton />);
+
+    await user.click(screen.getByRole("button", { name: "Nuevo evento" }));
+    await screen.findByRole("option", { name: "Sin vínculo" });
+
+    expect(apiFetch).toHaveBeenCalledWith("/api/google-calendar/status", expect.anything());
+    expect(screen.queryByText(/pendiente de sincronizar/)).not.toBeInTheDocument();
   });
 });

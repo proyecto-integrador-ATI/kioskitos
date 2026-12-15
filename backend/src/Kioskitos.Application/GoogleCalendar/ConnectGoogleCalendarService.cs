@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Kioskitos.Domain.Entities;
 
 namespace Kioskitos.Application.GoogleCalendar;
@@ -42,17 +43,9 @@ public sealed class ConnectGoogleCalendarService(
         var grantedScopes = string.Join(' ', tokens.GrantedScopes);
         var existing = await connections.GetByUserIdAsync(userId, ct);
 
-        // Already connected: do not create a second "Kioskitos" calendar.
         if (existing is not null)
         {
-            // Google only sends a refresh token the first time consent is given.
-            if (!string.IsNullOrWhiteSpace(tokens.RefreshToken))
-            {
-                existing.UpdateCredentials(tokenProtector.Protect(tokens.RefreshToken), grantedScopes);
-                await connections.SaveChangesAsync(ct);
-            }
-
-            return ConnectGoogleCalendarResult.Success(existing.CalendarId);
+            return await ReconnectAsync(existing, tokens.RefreshToken, grantedScopes, ct);
         }
 
         if (string.IsNullOrWhiteSpace(tokens.RefreshToken))
@@ -70,5 +63,57 @@ public sealed class ConnectGoogleCalendarService(
         await connections.SaveChangesAsync(ct);
 
         return ConnectGoogleCalendarResult.Success(calendarId);
+    }
+
+    /// <summary>
+    /// Keeps the existing "Kioskitos" calendar instead of creating a second one, unless it was
+    /// deleted in Google: then a new one is created and its id replaces the stored one.
+    /// </summary>
+    private async Task<ConnectGoogleCalendarResult> ReconnectAsync(
+        GoogleCalendarConnection existing, string? newRefreshToken, string grantedScopes, CancellationToken ct)
+    {
+        // Google only sends a refresh token the first time consent is given.
+        var hasNewToken = !string.IsNullOrWhiteSpace(newRefreshToken);
+        var refreshToken = hasNewToken ? newRefreshToken : TryUnprotect(existing.EncryptedRefreshToken);
+        if (refreshToken is null)
+        {
+            return ConnectGoogleCalendarResult.Failure(ConnectGoogleCalendarError.MissingRefreshToken);
+        }
+
+        var check = await google.CheckCalendarAsync(refreshToken, existing.CalendarId, ct);
+
+        // The stored token no longer works and Google did not send a new one: only removing the
+        // app's access in Google makes it ask for consent again and return a refresh token.
+        if (check == GoogleCalendarCheckStatus.AuthorizationRevoked)
+        {
+            return ConnectGoogleCalendarResult.Failure(ConnectGoogleCalendarError.MissingRefreshToken);
+        }
+
+        if (check == GoogleCalendarCheckStatus.CalendarNotFound)
+        {
+            existing.ReplaceCalendar(await google.CreateCalendarAsync(refreshToken, CalendarName, ct));
+        }
+
+        if (hasNewToken)
+        {
+            existing.UpdateCredentials(tokenProtector.Protect(refreshToken), grantedScopes);
+        }
+
+        await connections.SaveChangesAsync(ct);
+
+        return ConnectGoogleCalendarResult.Success(existing.CalendarId);
+    }
+
+    private string? TryUnprotect(string protectedText)
+    {
+        try
+        {
+            return tokenProtector.Unprotect(protectedText);
+        }
+        catch (CryptographicException)
+        {
+            // The DataProtection keys changed: the stored token is unusable.
+            return null;
+        }
     }
 }

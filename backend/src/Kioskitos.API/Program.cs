@@ -28,6 +28,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<GoogleLoginService>();
 builder.Services.AddScoped<ConnectGoogleCalendarService>();
+builder.Services.AddScoped<GoogleCalendarStatusService>();
 builder.Services.AddScoped<RegisterClientService>();
 builder.Services.AddScoped<ClientQueryService>();
 builder.Services.AddScoped<UpdateClientService>();
