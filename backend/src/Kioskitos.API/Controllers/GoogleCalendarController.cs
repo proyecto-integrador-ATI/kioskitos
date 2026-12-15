@@ -9,8 +9,37 @@ namespace Kioskitos.API.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/google-calendar")]
-public sealed class GoogleCalendarController(ConnectGoogleCalendarService connectService) : ControllerBase
+public sealed class GoogleCalendarController(
+    ConnectGoogleCalendarService connectService,
+    GoogleCalendarStatusService statusService) : ControllerBase
 {
+    [HttpGet("status")]
+    public async Task<IActionResult> Status(CancellationToken ct)
+    {
+        if (User.GetUserId() is not { } userId)
+        {
+            return Unauthorized();
+        }
+
+        var result = await statusService.GetStatusAsync(userId, ct);
+
+        if (result.Succeeded)
+        {
+            return Ok(new GoogleCalendarStatusResponse(result.Status!.Value, result.CalendarId));
+        }
+
+        var problem = new ProblemDetails
+        {
+            Status = StatusCodes.Status503ServiceUnavailable,
+            Title = "Could not check Google Calendar",
+            Detail = "Google Calendar did not respond. Please try again later.",
+            Instance = HttpContext.Request.Path
+        };
+        problem.Extensions["errorCode"] = "google_unavailable";
+
+        return StatusCode(StatusCodes.Status503ServiceUnavailable, problem);
+    }
+
     [HttpPost("connect")]
     public async Task<IActionResult> Connect(ConnectGoogleCalendarRequest request, CancellationToken ct)
     {
