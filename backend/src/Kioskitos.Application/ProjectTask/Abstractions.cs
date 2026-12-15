@@ -36,3 +36,39 @@ public interface IProjectTaskRepository
     /// </summary>
     Task<bool> TrySaveChangesAsync(CancellationToken ct);
 }
+/// <summary>Which of the user's tasks to read across all their projects.</summary>
+public sealed record UserTaskFilter
+{
+    private UserTaskFilter(DateTime? from, DateTime? to)
+    {
+        From = from;
+        To = to;
+    }
+
+    /// <summary>UTC start of the window, for planned tasks; null for the unplanned list.</summary>
+    public DateTime? From { get; }
+
+    /// <summary>UTC end (exclusive) of the window, for planned tasks; null for the unplanned list.</summary>
+    public DateTime? To { get; }
+
+    public bool UnplannedOnly => From is null;
+
+    /// <summary>Planned tasks whose slot overlaps [from, to), whatever their status.</summary>
+    public static UserTaskFilter PlannedBetween(DateTime from, DateTime to) => new(from, to);
+
+    /// <summary>
+    /// Tasks without a slot that are still pending: neither the task nor its project is
+    /// finished or discarded.
+    /// </summary>
+    public static UserTaskFilter Unplanned { get; } = new(null, null);
+}
+
+/// <summary>Read side of the tasks across every project of a user (planning calendar, upcoming tasks).</summary>
+public interface IUserTaskReader
+{
+    /// <summary>
+    /// Returns the user's tasks that match the filter, with their project, client and stage names.
+    /// Unsorted: the caller decides the order.
+    /// </summary>
+    Task<IReadOnlyList<UserTaskDto>> ListAsync(Guid userId, UserTaskFilter filter, CancellationToken ct);
+}

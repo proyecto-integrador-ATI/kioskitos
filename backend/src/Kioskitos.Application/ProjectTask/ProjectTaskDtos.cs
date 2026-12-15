@@ -72,3 +72,20 @@ internal static class ProjectTaskMappings
         .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
         .ToList();
 }
+/// <summary>
+/// A task of any of the user's projects, with the names needed to show it outside its project.
+/// StageId and StageName are null for the generic stage. The planned slot is in UTC.
+/// </summary>
+public sealed record UserTaskDto(
+    Guid Id,
+    string Name,
+    Guid ProjectId,
+    string ProjectName,
+    string ClientName,
+    Guid? StageId,
+    string? StageName,
+    ProjectStatus Status,
+    TaskPriority Priority,
+    DateOnly? DueDate,
+    DateTime? PlannedStart,
+    DateTime? PlannedEnd);
