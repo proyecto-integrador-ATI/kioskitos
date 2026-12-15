@@ -16,7 +16,7 @@ using GoogleEventDateTime = Google.Apis.Calendar.v3.Data.EventDateTime;
 namespace Kioskitos.Infrastructure.GoogleCalendar;
 
 public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options)
-    : IGoogleCalendarGateway, IGoogleCalendarEventGateway
+    : IGoogleCalendarGateway, IGoogleCalendarEventGateway, IGoogleCalendarEventDeleter
 {
     // With Google Identity Services in popup mode, the redirect_uri for the exchange is "postmessage".
     private const string PopupRedirectUri = "postmessage";
@@ -96,6 +96,41 @@ public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options)
         {
             // No network, or an HttpClient timeout (not a cancelled request).
             return GoogleEventInsertResult.Failed(GoogleEventInsertStatus.Unavailable);
+        }
+    }
+
+    public async Task<GoogleEventDeleteStatus> DeleteEventAsync(
+        string refreshToken, string calendarId, string eventId, CancellationToken ct)
+    {
+        try
+        {
+            using var flow = CreateFlow();
+            using var calendarService = CreateCalendarService(flow, refreshToken);
+
+            await calendarService.Events.Delete(calendarId, eventId).ExecuteAsync(ct);
+
+            return GoogleEventDeleteStatus.Deleted;
+        }
+        catch (TokenResponseException ex)
+        {
+            return ex.Error?.Error == "invalid_grant"
+                ? GoogleEventDeleteStatus.AuthorizationRevoked
+                : GoogleEventDeleteStatus.Unavailable;
+        }
+        catch (GoogleApiException ex)
+        {
+            return ex.HttpStatusCode switch
+            {
+                // Already gone in Google (the event or its whole calendar): nothing is left to delete.
+                HttpStatusCode.NotFound or HttpStatusCode.Gone => GoogleEventDeleteStatus.Deleted,
+                HttpStatusCode.Unauthorized => GoogleEventDeleteStatus.AuthorizationRevoked,
+                HttpStatusCode.Forbidden when !IsRateLimit(ex) => GoogleEventDeleteStatus.AuthorizationRevoked,
+                _ => GoogleEventDeleteStatus.Unavailable
+            };
+        }
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            return GoogleEventDeleteStatus.Unavailable;
         }
     }
 

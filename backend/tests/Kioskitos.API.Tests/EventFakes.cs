@@ -8,6 +8,7 @@ namespace Kioskitos.API.Tests;
 internal sealed class InMemoryCalendarEventRepository : ICalendarEventRepository
 {
     private readonly List<CalendarEvent> _pending = [];
+    private readonly List<CalendarEvent> _removed = [];
 
     public List<CalendarEvent> Saved { get; } = [];
     public int SaveChangesCalls { get; private set; }
@@ -17,6 +18,8 @@ internal sealed class InMemoryCalendarEventRepository : ICalendarEventRepository
         _pending.Add(calendarEvent);
         return Task.CompletedTask;
     }
+
+    public void Remove(CalendarEvent calendarEvent) => _removed.Add(calendarEvent);
 
     public Task<CalendarEvent?> GetByIdAsync(Guid userId, Guid eventId, CancellationToken ct) =>
         Task.FromResult(Saved.FirstOrDefault(e => e.Id == eventId && e.UserId == userId));
@@ -52,6 +55,8 @@ internal sealed class InMemoryCalendarEventRepository : ICalendarEventRepository
         SaveChangesCalls++;
         Saved.AddRange(_pending);
         _pending.Clear();
+        Saved.RemoveAll(_removed.Contains);
+        _removed.Clear();
         return Task.CompletedTask;
     }
 }

@@ -55,6 +55,23 @@ public interface IGoogleCalendarEventGateway
     Task<GoogleEventInsertResult> InsertEventAsync(string refreshToken, GoogleEventData data, CancellationToken ct);
 }
 
+public enum GoogleEventDeleteStatus
+{
+    Deleted,
+    AuthorizationRevoked,
+    Unavailable
+}
+
+public interface IGoogleCalendarEventDeleter
+{
+    /// <summary>
+    /// Deletes the event from the calendar. An event that is no longer in Google (404/410) counts
+    /// as deleted. Google failures are returned as a status instead of thrown.
+    /// </summary>
+    Task<GoogleEventDeleteStatus> DeleteEventAsync(
+        string refreshToken, string calendarId, string eventId, CancellationToken ct);
+}
+
 public interface ITokenProtector
 {
     string Protect(string plainText);

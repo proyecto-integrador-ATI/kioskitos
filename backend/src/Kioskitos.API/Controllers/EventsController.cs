@@ -12,7 +12,8 @@ namespace Kioskitos.API.Controllers;
 public sealed class EventsController(
     CreateEventService createService,
     EventQueryService queryService,
-    SyncEventService syncService) : ControllerBase
+    SyncEventService syncService,
+    DeleteEventService deleteService) : ControllerBase
 {
     /// <summary>
     /// The user's events, ordered by start. Optional filters: a date range (events that overlap
@@ -129,11 +130,50 @@ public sealed class EventsController(
                 "Could not sync the event"));
     }
 
+    /// <summary>
+    /// Deletes the event in Google Calendar first and then in Kioskitos. When Google fails nothing
+    /// is deleted, so the event is not left in Google without its Kioskitos counterpart.
+    /// </summary>
+    [HttpDelete("{eventId:guid}")]
+    public async Task<IActionResult> Delete(Guid eventId, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await deleteService.DeleteAsync(userId, eventId, ct);
+
+        return result.Error switch
+        {
+            null => NoContent(),
+            DeleteEventError.EventNotFound => NotFound(DeleteProblem(
+                StatusCodes.Status404NotFound,
+                "event_not_found",
+                "The event does not exist.")),
+            DeleteEventError.GoogleReconnectRequired => Conflict(DeleteProblem(
+                StatusCodes.Status409Conflict,
+                "google_reconnect_required",
+                "Google Calendar must be reconnected to delete the event there.")),
+            DeleteEventError.EventChanged => Conflict(DeleteProblem(
+                StatusCodes.Status409Conflict,
+                "event_changed",
+                "The event changed after it was read. Reload it and try again.")),
+            _ => StatusCode(StatusCodes.Status503ServiceUnavailable, DeleteProblem(
+                StatusCodes.Status503ServiceUnavailable,
+                "google_unavailable",
+                "Google Calendar did not respond. Nothing was deleted; try again later."))
+        };
+    }
+
     private ProblemDetails InvalidQueryProblem() => EventProblem(
         StatusCodes.Status400BadRequest,
         "invalid_query",
         $"Check the filters: from must be before to, linkType and linkId go together and limit is between 1 and {EventQueryService.MaxLimit}.",
         "Could not list the events");
+
+    private ProblemDetails DeleteProblem(int status, string errorCode, string detail) =>
+        EventProblem(status, errorCode, detail, "Could not delete the event");
 
     private ProblemDetails EventProblem(
         int status, string errorCode, string detail, string title = "Could not create the event")

@@ -52,6 +52,7 @@ public static class DependencyInjection
         services.AddSingleton<GoogleCalendarGateway>();
         services.AddSingleton<IGoogleCalendarGateway>(sp => sp.GetRequiredService<GoogleCalendarGateway>());
         services.AddSingleton<IGoogleCalendarEventGateway>(sp => sp.GetRequiredService<GoogleCalendarGateway>());
+        services.AddSingleton<IGoogleCalendarEventDeleter>(sp => sp.GetRequiredService<GoogleCalendarGateway>());
         services.AddScoped<IClientRepository, ClientRepository>();
         services.AddScoped<IClientOwnershipChecker, ClientOwnershipChecker>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
