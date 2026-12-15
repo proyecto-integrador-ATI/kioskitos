@@ -81,11 +81,16 @@ internal sealed class FakeEventLinkResolver : IEventLinkResolver
     }
 }
 
-/// <summary>Records the inserted events and answers with <see cref="NextStatus"/>.</summary>
+/// <summary>
+/// Records the inserted and updated events and answers with <see cref="NextStatus"/> and
+/// <see cref="NextUpdateStatus"/>.
+/// </summary>
 internal sealed class FakeGoogleCalendarEventGateway : IGoogleCalendarEventGateway
 {
     public GoogleEventInsertStatus NextStatus { get; set; } = GoogleEventInsertStatus.Created;
+    public GoogleEventUpdateStatus NextUpdateStatus { get; set; } = GoogleEventUpdateStatus.Updated;
     public List<(string RefreshToken, GoogleEventData Data)> Inserted { get; } = [];
+    public List<(string RefreshToken, GoogleEventData Data)> Updated { get; } = [];
 
     public Task<GoogleEventInsertResult> InsertEventAsync(
         string refreshToken, GoogleEventData data, CancellationToken ct)
@@ -94,6 +99,13 @@ internal sealed class FakeGoogleCalendarEventGateway : IGoogleCalendarEventGatew
         return Task.FromResult(NextStatus == GoogleEventInsertStatus.Created
             ? GoogleEventInsertResult.Created(data.EventId)
             : GoogleEventInsertResult.Failed(NextStatus));
+    }
+
+    public Task<GoogleEventUpdateStatus> UpdateEventAsync(
+        string refreshToken, GoogleEventData data, CancellationToken ct)
+    {
+        Updated.Add((refreshToken, data));
+        return Task.FromResult(NextUpdateStatus);
     }
 }
 
