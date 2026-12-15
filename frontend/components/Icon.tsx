@@ -15,6 +15,7 @@ export type IconName =
   | "chevrons-up-inverse"
   | "equal"
   | "equal-inverse"
+  | "grip"
   | "chevron-right"
   | "search"
   | "calendar"

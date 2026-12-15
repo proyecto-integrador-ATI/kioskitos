@@ -2,6 +2,8 @@
 // time: the grid shows local days and hours, while the API speaks UTC instants.
 
 import { todayIso } from "./dates";
+import type { CalendarEvent } from "./events";
+import type { UserTask } from "./tasks";
 
 export type CalendarView = "week" | "month";
 
@@ -16,6 +18,8 @@ export const MIN_BLOCK_HEIGHT = HOUR_HEIGHT / 2;
 
 /** Column headers, Monday first. */
 export const WEEKDAY_LABELS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+
+const WEEKDAY_NAMES = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
 const MONTHS = [
   "enero",
@@ -209,4 +213,54 @@ export function allDayDates(startsAt: string, endsAt: string): string[] {
 export function formatTimeRange(span: TimeSpan): string {
   const time = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   return `${time(span.start)}–${time(span.end)}`;
+}
+
+/** "Jueves 10 de diciembre": the name of a day column or month cell for screen readers. */
+export function longDayLabel(date: Date): string {
+  const weekday = WEEKDAY_NAMES[date.getDay()];
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} ${date.getDate()} de ${MONTHS[date.getMonth()]}`;
+}
+
+/** What the calendar draws: a planned task or an event, with its span as local dates. */
+export type CalendarItem =
+  | { kind: "task"; id: string; task: UserTask; start: Date; end: Date }
+  | { kind: "event"; id: string; event: CalendarEvent; start: Date; end: Date; allDay: boolean };
+
+/** Planned tasks and events as calendar items. Tasks without a slot are skipped. */
+export function toCalendarItems(tasks: UserTask[], events: CalendarEvent[]): CalendarItem[] {
+  const taskItems: CalendarItem[] = tasks
+    .filter((task) => task.plannedStart && task.plannedEnd)
+    .map((task) => ({
+      kind: "task",
+      id: `task-${task.id}`,
+      task,
+      start: new Date(task.plannedStart!),
+      end: new Date(task.plannedEnd!),
+    }));
+  const eventItems: CalendarItem[] = events.map((event) => ({
+    kind: "event",
+    id: `event-${event.id}`,
+    event,
+    start: new Date(event.startsAt),
+    end: new Date(event.endsAt),
+    allDay: event.isAllDay,
+  }));
+  return [...taskItems, ...eventItems];
+}
+
+export const isAllDayItem = (item: CalendarItem) => item.kind === "event" && item.allDay;
+
+/**
+ * Items shown on a day: all-day events that cover it (read by UTC date, see allDayDates) first,
+ * then the timed items that touch it, by start time.
+ */
+export function itemsOfDay(items: CalendarItem[], day: Date): CalendarItem[] {
+  const key = dayKey(day);
+  const allDay = items.filter(
+    (item) => item.kind === "event" && item.allDay && allDayDates(item.event.startsAt, item.event.endsAt).includes(key),
+  );
+  const timed = items
+    .filter((item) => !isAllDayItem(item) && clipToDay(item, day) !== null)
+    .sort((a, b) => a.start.getTime() - b.start.getTime());
+  return [...allDay, ...timed];
 }

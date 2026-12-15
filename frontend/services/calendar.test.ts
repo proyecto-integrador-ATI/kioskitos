@@ -8,14 +8,19 @@ import {
   formatTimeRange,
   HOUR_HEIGHT,
   hourRange,
+  itemsOfDay,
   layoutColumns,
+  longDayLabel,
   MIN_BLOCK_HEIGHT,
   periodLabel,
   shiftAnchor,
   startOfWeek,
+  toCalendarItems,
   visibleRange,
   type TimeSpan,
 } from "./calendar";
+import type { CalendarEvent } from "./events";
+import type { UserTask } from "./tasks";
 
 // Local dates: these tests hold in any time zone.
 const at = (day: number, hour = 0, minute = 0, month = 11, year = 2026) => new Date(year, month, day, hour, minute);
@@ -190,5 +195,50 @@ describe("formatTimeRange", () => {
   it("uses the 24-hour clock with two digits", () => {
     expect(formatTimeRange(span(at(10, 9), at(10, 11, 30)))).toBe("09:00–11:30");
     expect(formatTimeRange(span(at(10, 14, 5), at(10, 16)))).toBe("14:05–16:00");
+  });
+});
+
+describe("longDayLabel", () => {
+  it("names the day for screen readers", () => {
+    expect(longDayLabel(at(10))).toBe("Jueves 10 de diciembre");
+    expect(longDayLabel(at(13))).toBe("Domingo 13 de diciembre");
+  });
+});
+
+describe("toCalendarItems and itemsOfDay", () => {
+  const task = (id: string, start: Date | null): UserTask => ({
+    id,
+    name: id,
+    projectId: "p1",
+    projectName: "Web",
+    clientName: "Luna",
+    stageId: null,
+    stageName: null,
+    status: "Planning",
+    priority: "Medium",
+    dueDate: null,
+    plannedStart: start?.toISOString() ?? null,
+    plannedEnd: start ? new Date(start.getTime() + 3_600_000).toISOString() : null,
+  });
+  const event = (id: string, startsAt: string, endsAt: string, isAllDay: boolean) =>
+    ({ id, title: id, startsAt, endsAt, isAllDay }) as CalendarEvent;
+
+  it("skips unplanned tasks and puts all-day events first, then by time", () => {
+    const items = toCalendarItems(
+      [task("late", at(10, 15)), task("unplanned", null), task("early", at(10, 9))],
+      [
+        event("meeting", at(10, 11).toISOString(), at(10, 12).toISOString(), false),
+        event("holiday", "2026-12-10T00:00:00Z", "2026-12-11T00:00:00Z", true),
+        event("other day", at(11, 9).toISOString(), at(11, 10).toISOString(), false),
+      ],
+    );
+
+    expect(items).toHaveLength(5);
+    expect(itemsOfDay(items, at(10)).map((i) => (i.kind === "task" ? i.task.id : i.event.id))).toEqual([
+      "holiday",
+      "early",
+      "meeting",
+      "late",
+    ]);
   });
 });
