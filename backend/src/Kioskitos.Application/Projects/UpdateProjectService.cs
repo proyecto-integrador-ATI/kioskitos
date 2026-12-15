@@ -4,6 +4,7 @@ using Kioskitos.Domain.Entities;
 
 namespace Kioskitos.Application.Projects;
 
+/// <param name="Version">The <see cref="Project.Version"/> the client read before editing.</param>
 public sealed record UpdateProjectCommand(
     Guid ClientId,
     string Name,
@@ -12,13 +13,15 @@ public sealed record UpdateProjectCommand(
     string? Scope,
     ProjectStatus Status,
     DateOnly? DueDate,
-    IReadOnlyList<string> TagNames);
+    IReadOnlyList<string> TagNames,
+    int Version);
 
 public enum UpdateProjectError
 {
     InvalidData,
     NotFound,
-    ClientNotFound
+    ClientNotFound,
+    ProjectChanged
 }
 
 public sealed record UpdateProjectResult(ProjectDto? Project, UpdateProjectError? Error)
@@ -36,7 +39,8 @@ public sealed class UpdateProjectService(
 {
     /// <summary>
     /// Replaces the general data and tags of a project. Stages and everything hanging from
-    /// them are left untouched. A project or client of another user is reported as not found.
+    /// them are left untouched. A project or client of another user is reported as not found,
+    /// and a project saved by someone else since the client read it is reported as changed.
     /// </summary>
     public async Task<UpdateProjectResult> UpdateAsync(
         Guid userId, Guid projectId, UpdateProjectCommand command, CancellationToken ct)
@@ -47,13 +51,14 @@ public sealed class UpdateProjectService(
         }
 
         var project = await projects.GetForUpdateAsync(userId, projectId, ct);
-        if (project is null)
+        var error = CheckLoaded(project, command);
+        if (error is not null)
         {
-            return UpdateProjectResult.Failure(UpdateProjectError.NotFound);
+            return UpdateProjectResult.Failure(error.Value);
         }
 
         // Only checked when it changes; the current client is already known to be the user's.
-        if (project.ClientId != command.ClientId
+        if (project!.ClientId != command.ClientId
             && !await clientOwnership.IsOwnedByAsync(command.ClientId, userId, ct))
         {
             return UpdateProjectResult.Failure(UpdateProjectError.ClientNotFound);
@@ -61,9 +66,50 @@ public sealed class UpdateProjectService(
 
         await ApplyAsync(project, userId, command, ct);
 
-        // Same race as in CreateProjectService: another request may have just saved one of our
-        // new tags. The failed save clears the unit of work, so the project is loaded again and
-        // this time the tag is found and reused.
+        // The save fails if another request saved one of our new tags (same race as in
+        // CreateProjectService) or saved the project after we loaded it. The failed save clears
+        // the unit of work, so the project is loaded again: a reused tag is found this time, and
+        // a newer save shows up as a changed version.
+        if (!await projects.TrySaveChangesAsync(ct))
+        {
+            project = await projects.GetForUpdateAsync(userId, projectId, ct);
+            error = CheckLoaded(project, command);
+            if (error is not null)
+            {
+                return UpdateProjectResult.Failure(error.Value);
+            }
+
+            await ApplyAsync(project!, userId, command, ct);
+            await projects.SaveChangesAsync(ct);
+        }
+
+        // Stages are not touched here, but the response is the full detail, counts included.
+        var taskCounts = await projects.CountTasksByStageAsync(project!.Id, ct);
+        return UpdateProjectResult.Success(project.ToDto(taskCounts));
+    }
+
+    /// <summary>
+    /// Changes only the status of a project, so edits saved elsewhere since the client loaded
+    /// the project are kept. A project of another user is reported as not found.
+    /// </summary>
+    public async Task<UpdateProjectResult> ChangeStatusAsync(
+        Guid userId, Guid projectId, ProjectStatus status, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(status))
+        {
+            return UpdateProjectResult.Failure(UpdateProjectError.InvalidData);
+        }
+
+        var project = await projects.GetForUpdateAsync(userId, projectId, ct);
+        if (project is null)
+        {
+            return UpdateProjectResult.Failure(UpdateProjectError.NotFound);
+        }
+
+        project.ChangeStatus(status);
+
+        // Another save between our load and write bumps Version, so this one fails. Only the
+        // status is being changed, so applying it again on the fresh project is safe.
         if (!await projects.TrySaveChangesAsync(ct))
         {
             project = await projects.GetForUpdateAsync(userId, projectId, ct);
@@ -72,14 +118,18 @@ public sealed class UpdateProjectService(
                 return UpdateProjectResult.Failure(UpdateProjectError.NotFound);
             }
 
-            await ApplyAsync(project, userId, command, ct);
+            project.ChangeStatus(status);
             await projects.SaveChangesAsync(ct);
         }
 
-        // Stages are not touched here, but the response is the full detail, counts included.
         var taskCounts = await projects.CountTasksByStageAsync(project.Id, ct);
         return UpdateProjectResult.Success(project.ToDto(taskCounts));
     }
+
+    private static UpdateProjectError? CheckLoaded(Project? project, UpdateProjectCommand command) =>
+        project is null ? UpdateProjectError.NotFound
+        : project.Version != command.Version ? UpdateProjectError.ProjectChanged
+        : null;
 
     private async Task ApplyAsync(Project project, Guid userId, UpdateProjectCommand command, CancellationToken ct)
     {

@@ -41,6 +41,9 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         // Checked on every UPDATE of the project row: see Project.StagesVersion.
         builder.Property(p => p.StagesVersion).IsConcurrencyToken();
 
+        // Checked on every UPDATE of the project row: see Project.Version.
+        builder.Property(p => p.Version).IsConcurrencyToken();
+
         builder.HasMany(p => p.Stages)
             .WithOne()
             .HasForeignKey(s => s.ProjectId)

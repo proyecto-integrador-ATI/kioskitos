@@ -29,6 +29,13 @@ public sealed class Project
     /// </summary>
     public int StagesVersion { get; private set; }
 
+    /// <summary>
+    /// Bumped each time the general data or the status changes. Clients send back the version they
+    /// read, so an edit based on stale data is rejected instead of overwriting a newer save.
+    /// Also persisted as a concurrency token, for saves that race between load and write.
+    /// </summary>
+    public int Version { get; private set; }
+
     public IReadOnlyCollection<ProjectTag> Tags => _tags.AsReadOnly();
     public IReadOnlyCollection<Stage> Stages => _stages.AsReadOnly();
 
@@ -189,7 +196,19 @@ public sealed class Project
         DateOnly? dueDate)
     {
         SetDetails(clientId, name, description, objectives, scope, status, dueDate);
-        UpdatedAt = DateTime.UtcNow;
+        Touch();
+    }
+
+    /// <summary>Changes only the status, leaving the rest of the general data as it is.</summary>
+    public void ChangeStatus(ProjectStatus status)
+    {
+        if (!Enum.IsDefined(status))
+        {
+            throw new ArgumentOutOfRangeException(nameof(status), status, "Invalid project status.");
+        }
+
+        Status = status;
+        Touch();
     }
 
     /// <summary>
@@ -245,6 +264,12 @@ public sealed class Project
         Scope = Normalize(scope);
         Status = status;
         DueDate = dueDate;
+    }
+
+    private void Touch()
+    {
+        UpdatedAt = DateTime.UtcNow;
+        Version++;
     }
 
     private static string? Normalize(string? value) =>
