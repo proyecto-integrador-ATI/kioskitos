@@ -18,7 +18,7 @@ internal sealed class InMemoryProjectRepository : IProjectRepository
 
     /// <summary>
     /// When true, the next TrySaveChangesAsync fails as if another request had changed the
-    /// project's stages since it was loaded (a stale Project.StagesVersion).
+    /// project since it was loaded (a stale Project.StagesVersion or Project.Version).
     /// </summary>
     public bool FailNextSaveWithConcurrencyConflict
     {
