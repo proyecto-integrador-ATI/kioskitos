@@ -3,6 +3,18 @@ import { ApiError } from "./apiError";
 import { getToken } from "./auth";
 import type { ProjectStatus, Tag } from "./projects";
 
+export type TaskPriority = "Low" | "Medium" | "High";
+
+/** From lowest to highest, the order of the priority picker. */
+export const PRIORITIES: TaskPriority[] = ["Low", "Medium", "High"];
+
+/** Short Spanish label ("Alta"); the full one is "Prioridad alta". */
+export const PRIORITY_LABELS: Record<TaskPriority, string> = {
+  Low: "Baja",
+  Medium: "Media",
+  High: "Alta",
+};
+
 export type ProjectTask = {
   id: string;
   projectId: string;
@@ -10,6 +22,7 @@ export type ProjectTask = {
   name: string;
   description: string | null;
   status: ProjectStatus;
+  priority: TaskPriority;
   estimatedHours: number | null;
   loggedHours: number;
   createdAt: string;
@@ -27,6 +40,7 @@ export type ProjectTaskSummary = Pick<
   | "stageId"
   | "name"
   | "status"
+  | "priority"
   | "estimatedHours"
   | "loggedHours"
   | "createdAt"
@@ -40,6 +54,7 @@ export type CreateTaskInput = {
   name: string;
   description?: string;
   status: ProjectStatus;
+  priority: TaskPriority;
   estimatedHours?: number;
   dueDate?: string;
   hasDeliverable: boolean;

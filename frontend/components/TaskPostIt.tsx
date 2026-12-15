@@ -1,8 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ProjectStatus } from "../services/projects";
+import type { TaskPriority } from "../services/tasks";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
+import { PriorityIndicator } from "./PriorityIndicator";
 import { StatusBadge } from "./StatusBadge";
 
 /** Figma "State" of the post-it; "overdue" is set from the task's due date. */
@@ -27,6 +29,7 @@ type TaskPostItProps = {
   due: string;
   overdue?: boolean;
   status: ProjectStatus;
+  priority: TaskPriority;
   state?: PostItState;
   size?: PostItSize;
   /** Position in its list, used for the tilt. */
@@ -46,6 +49,7 @@ export function TaskPostIt({
   due,
   overdue = false,
   status,
+  priority,
   state = "default",
   size = "large",
   index = 0,
@@ -73,10 +77,13 @@ export function TaskPostIt({
           className="pointer-events-none select-none"
         />
         <div className={`relative flex w-full flex-col overflow-hidden ${size === "large" ? "gap-2" : "gap-1"}`}>
-          <p className="flex items-center gap-1 text-caption-strong text-green">
-            {overdue && <Icon name="alert" size={14} />}
-            {due}
-          </p>
+          <div className="flex items-start justify-between gap-2">
+            <p className="flex min-w-0 items-center gap-1 text-caption-strong text-green">
+              {overdue && <Icon name="alert" size={14} />}
+              {due}
+            </p>
+            <PriorityIndicator priority={priority} size="compact" />
+          </div>
           {onOpen ? (
             <button type="button" onClick={onOpen} aria-pressed={state === "selected"} className={nameClass}>
               {name}

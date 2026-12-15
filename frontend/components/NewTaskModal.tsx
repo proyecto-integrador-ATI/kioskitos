@@ -2,14 +2,15 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useId, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { getProject, type Stage } from "../services/projects";
-import { createTask, createTaskErrorMessage, type ProjectTask } from "../services/tasks";
+import { createTask, createTaskErrorMessage, PRIORITIES, type ProjectTask, type TaskPriority } from "../services/tasks";
 import { Button, ButtonLink } from "./Button";
 import { Alert } from "./Feedback";
 import { DateInput, Field, Select, TextInput } from "./Field";
 import { Modal, ModalActions } from "./Modal";
+import { PriorityPicker } from "./PriorityPicker";
 
 const schema = z.object({
   name: z
@@ -20,6 +21,7 @@ const schema = z.object({
   projectId: z.string().min(1, "Elegí un proyecto."),
   stageId: z.string(),
   dueDate: z.string().transform((v) => v || undefined),
+  priority: z.enum(PRIORITIES as [TaskPriority, ...TaskPriority[]]),
 });
 
 type FormInput = z.input<typeof schema>;
@@ -70,7 +72,13 @@ export function NewTaskModal({
     formState: { errors, isSubmitting },
   } = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(schema),
-    defaultValues: { name: "", projectId: initialProjectId, stageId: defaultStageId ?? "", dueDate: "" },
+    defaultValues: {
+      name: "",
+      projectId: initialProjectId,
+      stageId: defaultStageId ?? "",
+      dueDate: "",
+      priority: "Medium",
+    },
   });
 
   const projectId = useWatch({ control, name: "projectId" });
@@ -100,6 +108,7 @@ export function NewTaskModal({
         name: data.name,
         stageId: stages.length > 0 ? data.stageId : undefined,
         status: "Planning",
+        priority: data.priority,
         dueDate: data.dueDate,
         hasDeliverable: false,
         tags: [],
@@ -182,6 +191,12 @@ export function NewTaskModal({
               <DateInput id={fieldId("dueDate")} {...register("dueDate")} />
             </Field>
           </div>
+
+          <Controller
+            control={control}
+            name="priority"
+            render={({ field }) => <PriorityPicker value={field.value} onChange={field.onChange} />}
+          />
 
           {detailsHref && (
             <ButtonLink variant="ghost" icon="plus" href={detailsHref} className="w-fit">

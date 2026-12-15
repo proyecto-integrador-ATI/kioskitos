@@ -42,6 +42,7 @@ const TASK = {
   status: "InReview",
   estimatedHours: 4,
   loggedHours: 0,
+  priority: "High",
   createdAt: "2026-11-21T18:00:00Z",
   updatedAt: "2026-11-21T18:00:00Z",
   dueDate: "2027-03-01",
@@ -95,6 +96,7 @@ describe("TaskPage", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Wireframes" })).toBeInTheDocument();
     expect(screen.getByLabelText("Estado de Wireframes")).toHaveValue("InReview");
+    expect(screen.getByText("Prioridad alta")).toBeInTheDocument();
     expect(screen.getByText("1 mar 2027")).toBeInTheDocument();
     expect(screen.getByText("4 h estimadas · 0 h registradas")).toBeInTheDocument();
     expect(screen.getByText("Sí")).toBeInTheDocument();

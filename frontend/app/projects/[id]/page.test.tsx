@@ -65,6 +65,7 @@ const TASK = {
   status: "InProgress",
   estimatedHours: 4,
   loggedHours: 0,
+  priority: "Medium",
   createdAt: "2026-11-21T18:00:00Z",
   dueDate: null,
   hasDeliverable: false,
