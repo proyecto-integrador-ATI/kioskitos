@@ -19,6 +19,7 @@ const task = (overrides: Record<string, unknown>) => ({
   status: "InProgress",
   estimatedHours: 4,
   loggedHours: 0,
+  priority: "Medium",
   createdAt: "2026-11-21T18:00:00Z",
   dueDate: "2027-03-01",
   hasDeliverable: true,
@@ -59,6 +60,7 @@ describe("TasksSection", () => {
     expect(await screen.findByRole("button", { name: "Wireframes" })).toBeInTheDocument();
     expect(screen.getByText("1 mar")).toBeInTheDocument();
     expect(screen.getByText("4 h · Con entregable")).toBeInTheDocument();
+    expect(screen.getByText("Media")).toHaveTextContent("Prioridad Media"); // compact, with a hidden prefix
     expect(screen.getByLabelText("Estado de Wireframes")).toHaveValue("InProgress");
     expect(screen.queryByRole("heading", { level: 3 })).not.toBeInTheDocument();
     expect(apiFetch).toHaveBeenCalledWith(

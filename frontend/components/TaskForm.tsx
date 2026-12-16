@@ -5,11 +5,12 @@ import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { STATUS_LABELS, type ProjectStatus, type Stage } from "../services/projects";
-import type { ProjectTask } from "../services/tasks";
+import { PRIORITIES, type ProjectTask, type TaskPriority } from "../services/tasks";
 import { Button, ButtonLink } from "./Button";
 import { Checkbox } from "./Checkbox";
 import { Alert } from "./Feedback";
 import { DateInput, Field, Select, TextArea, TextInput } from "./Field";
+import { PriorityPicker } from "./PriorityPicker";
 import { TagSelector } from "./TagSelector";
 
 const MAX_HOURS = 9999.99;
@@ -32,6 +33,7 @@ const taskSchema = (hasStages: boolean) =>
       stageId: z.string(),
       description: optionalText(2000, "La descripción"),
       status: z.enum(Object.keys(STATUS_LABELS) as [ProjectStatus, ...ProjectStatus[]]),
+      priority: z.enum(PRIORITIES as [TaskPriority, ...TaskPriority[]]),
       estimatedHours: z
         .string()
         .trim()
@@ -62,6 +64,7 @@ export function toTaskFormValues(task: ProjectTask): TaskFormInput {
     stageId: task.stageId ?? "",
     description: task.description ?? "",
     status: task.status,
+    priority: task.priority,
     estimatedHours: task.estimatedHours === null ? "" : String(task.estimatedHours),
     dueDate: task.dueDate ?? "",
     hasDeliverable: task.hasDeliverable,
@@ -103,6 +106,7 @@ export function TaskForm({
     stageId: defaultStageId ?? "",
     description: "",
     status: "Planning",
+    priority: "Medium",
     estimatedHours: "",
     dueDate: "",
     hasDeliverable: false,
@@ -173,6 +177,12 @@ export function TaskForm({
           </Select>
         </Field>
       </div>
+
+      <Controller
+        control={control}
+        name="priority"
+        render={({ field }) => <PriorityPicker value={field.value} onChange={field.onChange} />}
+      />
 
       <Field label="Descripción (opcional)" htmlFor="description" {...fieldError("description")}>
         <TextArea {...fieldProps("description")} maxLength={2000} placeholder="Qué hay que hacer" />

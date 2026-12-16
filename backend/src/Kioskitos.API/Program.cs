@@ -40,6 +40,7 @@ builder.Services.AddScoped<UpdateStageService>();
 builder.Services.AddScoped<DeleteStageService>();
 builder.Services.AddScoped<CreateProjectTaskService>();
 builder.Services.AddScoped<ProjectTaskQueryService>();
+builder.Services.AddScoped<UserTaskQueryService>();
 builder.Services.AddScoped<UpdateProjectTaskService>();
 builder.Services.AddScoped<DeleteProjectTaskService>();
 builder.Services.AddScoped<TagService>();

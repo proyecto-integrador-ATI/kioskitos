@@ -10,6 +10,7 @@ public sealed record UpdateProjectTaskCommand(
     string Name,
     string? Description,
     ProjectStatus Status,
+    TaskPriority Priority,
     decimal? EstimatedHours,
     DateOnly? DueDate,
     bool HasDeliverable,
@@ -124,6 +125,7 @@ public sealed class UpdateProjectTaskService(
             command.Name,
             command.Description,
             command.Status,
+            command.Priority,
             command.EstimatedHours,
             command.DueDate,
             command.HasDeliverable,
@@ -146,5 +148,6 @@ public sealed class UpdateProjectTaskService(
             command.Comments,
             command.EstimatedHours,
             command.Status,
+            command.Priority,
             command.TagNames);
 }

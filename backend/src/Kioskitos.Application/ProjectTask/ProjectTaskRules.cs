@@ -11,6 +11,7 @@ internal static class ProjectTaskRules
         string? comments,
         decimal? estimatedHours,
         ProjectStatus? status,
+        TaskPriority? priority,
         IReadOnlyList<string> tagNames) =>
         !string.IsNullOrWhiteSpace(name)
         && name.Trim().Length <= ProjectTask.NameMaxLength
@@ -18,6 +19,7 @@ internal static class ProjectTaskRules
         && FitsText(comments)
         && estimatedHours is null or (>= 0 and <= ProjectTask.MaxHours)
         && (status is null || Enum.IsDefined(status.Value))
+        && (priority is null || Enum.IsDefined(priority.Value))
         && tagNames.All(n => !string.IsNullOrWhiteSpace(n) && n.Trim().Length <= Tag.NameMaxLength);
 
     // With stages the user must pick one of the project's named stages.

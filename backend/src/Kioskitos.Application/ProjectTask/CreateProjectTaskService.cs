@@ -11,6 +11,7 @@ public sealed record CreateProjectTaskCommand(
     string Name,
     string? Description,
     ProjectStatus? Status,
+    TaskPriority? Priority,
     decimal? EstimatedHours,
     DateOnly? DueDate,
     bool HasDeliverable,
@@ -83,7 +84,8 @@ public sealed class CreateProjectTaskService(
             command.DueDate,
             command.HasDeliverable,
             command.Comments,
-            command.Status ?? ProjectStatus.Planning);
+            command.Status ?? ProjectStatus.Planning,
+            command.Priority ?? TaskPriority.Medium);
 
         var taskTags = await NameResolution.ResolveAsync(
             NameResolution.Clean(command.TagNames),
@@ -110,5 +112,6 @@ public sealed class CreateProjectTaskService(
             command.Comments,
             command.EstimatedHours,
             command.Status,
+            command.Priority,
             command.TagNames);
 }
