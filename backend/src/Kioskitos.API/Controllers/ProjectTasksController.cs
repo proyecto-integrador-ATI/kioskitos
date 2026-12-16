@@ -68,6 +68,7 @@ public sealed class ProjectTasksController(
             request.Name,
             request.Description,
             request.Status,
+            request.Priority,
             request.EstimatedHours,
             request.DueDate,
             request.HasDeliverable,
@@ -94,7 +95,7 @@ public sealed class ProjectTasksController(
             _ => BadRequest(TaskProblem(
                 StatusCodes.Status400BadRequest,
                 "invalid_data",
-                "The task data is invalid. Check the name, the text lengths, the hours, the status and the tags."))
+                "The task data is invalid. Check the name, the text lengths, the hours, the status, the priority and the tags."))
         };
     }
 
@@ -112,6 +113,7 @@ public sealed class ProjectTasksController(
             request.Name,
             request.Description,
             request.Status!.Value,
+            request.Priority!.Value,
             request.EstimatedHours,
             request.DueDate,
             request.HasDeliverable,
@@ -174,7 +176,7 @@ public sealed class ProjectTasksController(
             _ => BadRequest(TaskProblem(
                 StatusCodes.Status400BadRequest,
                 "invalid_data",
-                "The task data is invalid. Check the name, the text lengths, the hours, the status and the tags.",
+                "The task data is invalid. Check the name, the text lengths, the hours, the status, the priority and the tags.",
                 title))
         };
     }

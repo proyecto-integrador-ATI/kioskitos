@@ -36,18 +36,18 @@ public sealed class CreateEventService(
 {
     public async Task<CreateEventResult> CreateAsync(Guid userId, CreateEventCommand command, CancellationToken ct)
     {
-        if (!IsValid(command))
+        if (!EventRules.IsValidData(command.Title, command.Description, command.Link))
         {
             return CreateEventResult.Failure(CreateEventError.InvalidData);
         }
 
-        var startsAt = command.StartsAt.UtcDateTime;
-        var endsAt = command.EndsAt?.UtcDateTime ?? (command.IsAllDay ? startsAt.AddDays(1) : (DateTime?)null);
-
-        if (!AreValidDates(startsAt, endsAt, command.IsAllDay))
+        var dates = EventRules.ToUtcDates(command.StartsAt, command.EndsAt, command.IsAllDay);
+        if (dates is null)
         {
             return CreateEventResult.Failure(CreateEventError.InvalidDates);
         }
+
+        var (startsAt, endsAt) = dates.Value;
 
         EventLinkInfo? linkInfo = null;
         if (command.Link is { } link)
@@ -61,7 +61,7 @@ public sealed class CreateEventService(
         }
 
         var calendarEvent = new CalendarEvent(
-            userId, command.Title, command.Description, startsAt, endsAt!.Value, command.IsAllDay, command.Link);
+            userId, command.Title, command.Description, startsAt, endsAt, command.IsAllDay, command.Link);
 
         // Google is called before the single save so the outcome is stored with the event. If Google
         // fails, the event is kept as pending and can be synced later with SyncEventService.
@@ -72,16 +72,4 @@ public sealed class CreateEventService(
 
         return CreateEventResult.Success(calendarEvent.ToDto(linkInfo));
     }
-
-    private static bool IsValid(CreateEventCommand command) =>
-        !string.IsNullOrWhiteSpace(command.Title)
-        && command.Title.Trim().Length <= CalendarEvent.TitleMaxLength
-        && (command.Description is null || command.Description.Trim().Length <= CalendarEvent.DescriptionMaxLength)
-        && (command.Link is null
-            || (Enum.IsDefined(command.Link.Value.Type) && command.Link.Value.Id != Guid.Empty));
-
-    private static bool AreValidDates(DateTime startsAt, DateTime? endsAt, bool isAllDay) =>
-        endsAt is { } end
-        && end > startsAt
-        && (!isAllDay || (CalendarEvent.IsDateOnly(startsAt) && CalendarEvent.IsDateOnly(end)));
 }

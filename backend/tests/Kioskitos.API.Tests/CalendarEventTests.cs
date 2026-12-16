@@ -83,6 +83,58 @@ public sealed class CalendarEventTests
     }
 
     [Fact]
+    public void Update_OfASyncedEvent_ReplacesTheLinkAndLeavesItPendingWithItsGoogleId()
+    {
+        var calendarEvent = new CalendarEvent(
+            UserId, "Entrega", "Archivos", Start, Start.AddHours(1), false, new EventLink(EventLinkType.Task, Guid.NewGuid()));
+        calendarEvent.MarkSynced("google-id");
+        var clientId = Guid.NewGuid();
+        var day = new DateTime(2026, 12, 24, 0, 0, 0, DateTimeKind.Utc);
+
+        calendarEvent.Update("  Reunión  ", "  ", day, day.AddDays(1), true, true, new EventLink(EventLinkType.Client, clientId));
+
+        Assert.Equal("Reunión", calendarEvent.Title);
+        Assert.Null(calendarEvent.Description);
+        Assert.True(calendarEvent.IsAllDay);
+        Assert.True(calendarEvent.IsDone);
+        Assert.Equal(clientId, calendarEvent.ClientId);
+        Assert.Null(calendarEvent.TaskId);
+        Assert.Equal(EventSyncStatus.Pending, calendarEvent.SyncStatus);
+        Assert.Null(calendarEvent.SyncError);
+        Assert.Equal("google-id", calendarEvent.GoogleEventId);
+    }
+
+    [Fact]
+    public void Update_WithInvalidData_ThrowsAndKeepsTheEvent()
+    {
+        var link = new EventLink(EventLinkType.Project, Guid.NewGuid());
+        var calendarEvent = new CalendarEvent(UserId, "Entrega", null, Start, Start.AddHours(1), false, link);
+        calendarEvent.MarkSynced("google-id");
+
+        Assert.Throws<ArgumentException>(() =>
+            calendarEvent.Update("Reunión", null, Start, Start, false, false, null));
+        Assert.Throws<ArgumentException>(() =>
+            calendarEvent.Update("Reunión", null, Start, Start.AddHours(1), false, false,
+                new EventLink(EventLinkType.Client, Guid.Empty)));
+
+        Assert.Equal("Entrega", calendarEvent.Title);
+        Assert.Equal(link, calendarEvent.Link);
+        Assert.Equal(EventSyncStatus.Synced, calendarEvent.SyncStatus);
+    }
+
+    [Fact]
+    public void SetDone_KeepsTheSyncStatus()
+    {
+        var calendarEvent = new CalendarEvent(UserId, "Reunión", null, Start, Start.AddHours(1), false, null);
+        calendarEvent.MarkSynced("google-id");
+
+        calendarEvent.SetDone(true);
+
+        Assert.True(calendarEvent.IsDone);
+        Assert.Equal(EventSyncStatus.Synced, calendarEvent.SyncStatus);
+    }
+
+    [Fact]
     public void RequestedGoogleEventId_UsesOnlyCharactersGoogleAccepts()
     {
         var calendarEvent = new CalendarEvent(UserId, "Reunión", null, Start, Start.AddHours(1), false, null);

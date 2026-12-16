@@ -9,6 +9,8 @@ namespace Kioskitos.API.Tests;
 public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory factory)
     : IClassFixture<KioskitosWebApplicationFactory>
 {
+    private static readonly DateTime PlannedStart = new(2026, 12, 14, 12, 30, 0, DateTimeKind.Utc);
+
     [RequiresDatabaseFact]
     public async Task Queries_ReturnOnlyTheUsersTasksWithTags()
     {
@@ -111,8 +113,9 @@ public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory fac
                 var keptWeb = tracked.Tags.Single(tt => tt.TagId == web.Id).Tag;
                 var print = new Tag(user.Id, "Print");
                 db.Tags.Add(print);
-                tracked.Update(development.Id, "Landing", null, ProjectStatus.InProgress, 3, null, true, null);
+                tracked.Update(development.Id, "Landing", null, ProjectStatus.InProgress, TaskPriority.High, 3, null, true, null);
                 tracked.ReplaceTags([keptWeb, print]);
+                tracked.Plan(PlannedStart, PlannedStart.AddHours(2));
                 await repository.SaveChangesAsync(CancellationToken.None);
             }
 
@@ -125,6 +128,10 @@ public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory fac
                 Assert.Equal(development.Id, saved.StageId);
                 Assert.Equal("Landing", saved.Name);
                 Assert.Equal(ProjectStatus.InProgress, saved.Status);
+                Assert.Equal(TaskPriority.High, saved.Priority);
+                Assert.Equal(PlannedStart, saved.PlannedStart);
+                Assert.Equal(DateTimeKind.Utc, saved.PlannedStart!.Value.Kind);
+                Assert.Equal(PlannedStart.AddHours(2), saved.PlannedEnd);
                 Assert.Equal(["Print", "Web"], saved.Tags.Select(tt => tt.Tag.Name).Order());
             }
         }

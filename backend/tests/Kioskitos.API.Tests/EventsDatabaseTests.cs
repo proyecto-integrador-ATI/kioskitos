@@ -233,6 +233,73 @@ public sealed class EventsDatabaseTests(KioskitosWebApplicationFactory factory)
     {
         public Task<GoogleEventInsertResult> InsertEventAsync(string refreshToken, GoogleEventData data, CancellationToken ct) =>
             insert();
+
+        public Task<GoogleEventUpdateStatus> UpdateEventAsync(string refreshToken, GoogleEventData data, CancellationToken ct) =>
+            throw new NotSupportedException();
+    }
+
+    [RequiresDatabaseFact]
+    public async Task Update_ChangingTheLinkKind_ReplacesTheLinkAndKeepsTheGoogleId()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "events-update@example.com", "Db User");
+        var client = new Client(user.Id, "Luna Café", null, null);
+        client.AddContact("Ana", "ana@luna.com", "099123456");
+        var project = new Project(user.Id, client.Id, "Website", null, null, null, true, null);
+        project.AddStage(new StageName(user.Id, "Design"));
+        var task = new ProjectTask(project.Stages.Single().Id, "Wireframes", null, null, null, false, null);
+        var calendarEvent = new CalendarEvent(
+            user.Id, "Entrega", null, Start, Start.AddHours(1), false, new EventLink(EventLinkType.Task, task.Id));
+        calendarEvent.MarkSynced("google-id");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(user);
+            db.Clients.Add(client);
+            db.Projects.Add(project);
+            db.Tasks.Add(task);
+            db.Events.Add(calendarEvent);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var ct = CancellationToken.None;
+            var connections = new InMemoryConnectionRepository();
+            connections.Connect(user.Id);
+            var google = new FakeGoogleCalendarEventGateway();
+
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var service = new UpdateEventService(new CalendarEventRepository(db), new EventLinkResolver(db),
+                    new GoogleEventSynchronizer(connections, new PrefixTokenProtector(), google));
+
+                var result = await service.UpdateAsync(user.Id, calendarEvent.Id, new UpdateEventCommand(
+                    "Reunión", null, Start, Start.AddHours(2), false, true,
+                    new EventLink(EventLinkType.Client, client.Id)), ct);
+
+                Assert.True(result.Succeeded);
+                Assert.Equal("Reunión · Luna Café", Assert.Single(google.Updated).Data.Summary);
+            }
+
+            using var checkScope = factory.Services.CreateScope();
+            var stored = await new CalendarEventRepository(checkScope.ServiceProvider.GetRequiredService<AppDbContext>())
+                .GetByIdAsync(user.Id, calendarEvent.Id, ct);
+            Assert.Equal("Reunión", stored!.Title);
+            Assert.Equal(client.Id, stored.ClientId);
+            Assert.Null(stored.TaskId);
+            Assert.True(stored.IsDone);
+            Assert.Equal(Start.AddHours(2), stored.EndsAt);
+            Assert.Equal("google-id", stored.GoogleEventId);
+            Assert.Equal(EventSyncStatus.Synced, stored.SyncStatus);
+        }
+        finally
+        {
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
+        }
     }
 
     [RequiresDatabaseFact]

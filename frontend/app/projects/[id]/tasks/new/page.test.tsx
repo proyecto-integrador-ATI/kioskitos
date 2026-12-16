@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -90,11 +90,26 @@ describe("NewTaskPage", () => {
     expect(postedBody()).toEqual({
       name: "Wireframes",
       status: "Planning",
+      priority: "Medium",
       estimatedHours: 4.5,
       hasDeliverable: false,
       tags: ["Web"],
     });
     expect(takeNotice()).toBe('Creamos la tarea "Wireframes".');
+  });
+
+  it("starts at medium priority and sends the chosen one", async () => {
+    mockApi(PROJECT, () => Promise.resolve({ id: "k1", name: "Wireframes" }));
+    const user = userEvent.setup();
+    render(<NewTaskPage />);
+
+    await user.type(await screen.findByLabelText("Nombre"), "Wireframes");
+    const priority = within(screen.getByRole("group", { name: "Prioridad" }));
+    expect(priority.getByRole("radio", { name: "Media" })).toBeChecked();
+    await user.click(priority.getByRole("radio", { name: "Alta" }));
+    await user.click(screen.getByRole("button", { name: "Crear tarea" }));
+
+    expect(postedBody()).toMatchObject({ priority: "High" });
   });
 
   it("requires a stage in a project with stages", async () => {

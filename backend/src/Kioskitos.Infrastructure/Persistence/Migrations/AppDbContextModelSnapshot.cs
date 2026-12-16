@@ -316,6 +316,17 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<DateTime?>("PlannedEnd")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("PlannedStart")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Priority")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
                     b.Property<Guid>("StageId")
                         .HasColumnType("uuid");
 
@@ -331,7 +342,10 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("StageId");
 
-                    b.ToTable("tasks", (string)null);
+                    b.ToTable("tasks", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_tasks_planned_slot", "(\"PlannedStart\" IS NULL AND \"PlannedEnd\" IS NULL) OR \"PlannedEnd\" > \"PlannedStart\"");
+                        });
                 });
 
             modelBuilder.Entity("Kioskitos.Domain.Entities.ProjectTaskTag", b =>

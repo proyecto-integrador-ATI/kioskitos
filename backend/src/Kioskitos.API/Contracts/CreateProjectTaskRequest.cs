@@ -9,6 +9,8 @@ public sealed record CreateProjectTaskRequest(
     [Required, MaxLength(ProjectTask.NameMaxLength)] string Name,
     [MaxLength(ProjectTask.TextMaxLength)] string? Description,
     ProjectStatus? Status,
+    // Medium when omitted.
+    TaskPriority? Priority,
     [Range(typeof(decimal), "0", "9999.99",
         ParseLimitsInInvariantCulture = true,
         ConvertValueInInvariantCulture = true)] decimal? EstimatedHours,

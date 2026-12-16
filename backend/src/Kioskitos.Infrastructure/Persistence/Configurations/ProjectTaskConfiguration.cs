@@ -6,9 +6,14 @@ namespace Kioskitos.Infrastructure.Persistence.Configurations;
 
 public sealed class ProjectTaskConfiguration : IEntityTypeConfiguration<ProjectTask>
 {
+    internal const int PriorityMaxLength = 10;
+
     public void Configure(EntityTypeBuilder<ProjectTask> builder)
     {
-        builder.ToTable("tasks");
+        // A planned slot has both ends and a positive length; an unplanned task has neither.
+        builder.ToTable("tasks", t => t.HasCheckConstraint(
+            "CK_tasks_planned_slot",
+            "(\"PlannedStart\" IS NULL AND \"PlannedEnd\" IS NULL) OR \"PlannedEnd\" > \"PlannedStart\""));
 
         builder.HasKey(t => t.Id);
         builder.Property(t => t.Id).ValueGeneratedNever();
@@ -28,6 +33,13 @@ public sealed class ProjectTaskConfiguration : IEntityTypeConfiguration<ProjectT
         builder.Property(t => t.Status)
             .HasConversion<string>()
             .HasMaxLength(ProjectConfiguration.StatusMaxLength)
+            .IsRequired();
+
+        // No HasDefaultValue: Low is the CLR default, so EF would treat it as "unset" and store the DB
+        // default instead. The migration fills existing rows with Medium.
+        builder.Property(t => t.Priority)
+            .HasConversion<string>()
+            .HasMaxLength(PriorityMaxLength)
             .IsRequired();
 
         builder.HasMany(t => t.Tags)

@@ -40,6 +40,7 @@ builder.Services.AddScoped<UpdateStageService>();
 builder.Services.AddScoped<DeleteStageService>();
 builder.Services.AddScoped<CreateProjectTaskService>();
 builder.Services.AddScoped<ProjectTaskQueryService>();
+builder.Services.AddScoped<UserTaskQueryService>();
 builder.Services.AddScoped<UpdateProjectTaskService>();
 builder.Services.AddScoped<DeleteProjectTaskService>();
 builder.Services.AddScoped<TagService>();
@@ -47,6 +48,7 @@ builder.Services.AddScoped<StageNameService>();
 builder.Services.AddScoped<UserProfileService>();
 builder.Services.AddScoped<GoogleEventSynchronizer>();
 builder.Services.AddScoped<CreateEventService>();
+builder.Services.AddScoped<UpdateEventService>();
 builder.Services.AddScoped<SyncEventService>();
 builder.Services.AddScoped<EventQueryService>();
 

@@ -9,8 +9,10 @@ import { addDays, daysBetween, todayIso } from "../services/dates";
 import {
   EVENT_DESCRIPTION_MAX_LENGTH,
   EVENT_TITLE_MAX_LENGTH,
+  fromEventDates,
   LINK_TYPE_LABELS,
   toEventDates,
+  type CalendarEvent,
   type CreateEventInput,
   type EventLinkType,
 } from "../services/events";
@@ -43,6 +45,7 @@ const eventSchema = z
       .min(1, "El título es obligatorio.")
       .max(EVENT_TITLE_MAX_LENGTH, `El título no puede superar los ${EVENT_TITLE_MAX_LENGTH} caracteres.`),
     isAllDay: z.boolean(),
+    isDone: z.boolean(),
     startDate: z.string().min(1, "Elegí la fecha de inicio."),
     startTime: z.string(),
     endDate: z.string(),
@@ -89,13 +92,20 @@ export type EventFormLink = { type: EventLinkType; id: string; projectId?: strin
 
 type Option = { id: string; name: string };
 
+/** What the form submits. isDone is only there when editing an event. */
+export type EventFormInput = CreateEventInput & { isDone?: boolean };
+
 type EventFormProps = {
   initialLink?: EventFormLink;
   /** Date to start from, e.g. the due date of the linked entity ("YYYY-MM-DD"). */
   suggestedDate?: string;
+  /** Event to edit: fills the form with its data and adds "Realizado". */
+  event?: CalendarEvent;
+  submitLabel?: string;
+  submittingLabel?: string;
   onCancel: () => void;
   /** Saves the event. Returns an error message to show, or null when it worked. */
-  onSubmit: (input: CreateEventInput) => Promise<string | null>;
+  onSubmit: (input: EventFormInput) => Promise<string | null>;
 };
 
 function blankValues(initialLink?: EventFormLink, suggestedDate?: string): FormInput {
@@ -103,6 +113,7 @@ function blankValues(initialLink?: EventFormLink, suggestedDate?: string): FormI
   return {
     title: "",
     isAllDay: false,
+    isDone: false,
     startDate: date,
     startTime: "09:00",
     endDate: date,
@@ -114,13 +125,29 @@ function blankValues(initialLink?: EventFormLink, suggestedDate?: string): FormI
   };
 }
 
-function toInput(data: FormOutput): CreateEventInput {
+function eventValues(event: CalendarEvent): FormInput {
+  const link = event.link;
   return {
+    title: event.title,
+    ...fromEventDates(event),
+    isDone: event.isDone,
+    description: event.description ?? "",
+    linkType: link?.type ?? "",
+    linkProjectId: link && needsProject(link.type) ? (link.projectId ?? "") : "",
+    linkId: link?.id ?? "",
+  };
+}
+
+function toInput(data: FormOutput, editing: boolean): EventFormInput {
+  const input: EventFormInput = {
     title: data.title,
     description: data.description || undefined,
     ...toEventDates({ ...data, endDate: data.endDate || data.startDate }),
     link: data.linkType ? { type: data.linkType, id: data.linkId } : undefined,
   };
+  // "Realizado" is only in the edit form; creating sends the same body as before.
+  if (editing) input.isDone = data.isDone;
+  return input;
 }
 
 /** Loads the options of the entity select: clients, projects, or the stages or tasks of a project. */
@@ -167,10 +194,18 @@ function useLinkOptions(linkType: FormInput["linkType"], projectId: string) {
 }
 
 /**
- * Fields of the event modal ("Nuevo evento" and "Agendar evento"), with the link selector
- * (type + entity). The ids are prefixed because the modal opens over pages with their own forms.
+ * Fields of the event modals ("Nuevo evento", "Agendar evento" and "Editar evento"), with the link
+ * selector (type + entity). The ids are prefixed because the modal opens over pages with their own forms.
  */
-export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: EventFormProps) {
+export function EventForm({
+  initialLink,
+  suggestedDate,
+  event,
+  submitLabel = "Crear evento",
+  submittingLabel = "Creando…",
+  onCancel,
+  onSubmit,
+}: EventFormProps) {
   const prefix = useId();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
@@ -182,7 +217,7 @@ export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: Ev
     formState: { errors, isSubmitting },
   } = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(eventSchema),
-    defaultValues: blankValues(initialLink, suggestedDate),
+    defaultValues: event ? eventValues(event) : blankValues(initialLink, suggestedDate),
   });
 
   const isAllDay = useWatch({ control, name: "isAllDay" });
@@ -193,7 +228,7 @@ export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: Ev
   async function submit(data: FormOutput) {
     setSubmitError(null);
     // On error the form keeps what the user typed so they can retry.
-    setSubmitError(await onSubmit(toInput(data)));
+    setSubmitError(await onSubmit(toInput(data, !!event)));
   }
 
   type FieldName = "title" | "startDate" | "startTime" | "endDate" | "endTime" | "description";
@@ -218,7 +253,10 @@ export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: Ev
         <TextInput {...fieldProps("title")} autoFocus maxLength={EVENT_TITLE_MAX_LENGTH} placeholder="Ej.: Entrega" />
       </Field>
 
-      <Checkbox label="Todo el día" {...register("isAllDay")} />
+      <div className="flex flex-wrap gap-x-6 gap-y-2">
+        <Checkbox label="Todo el día" {...register("isAllDay")} />
+        {event && <Checkbox label="Realizado" {...register("isDone")} />}
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Fecha de inicio" {...fieldError("startDate")}>
@@ -328,7 +366,7 @@ export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: Ev
           Cancelar
         </Button>
         <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? "Creando…" : "Crear evento"}
+          {isSubmitting ? submittingLabel : submitLabel}
         </Button>
       </ModalActions>
     </form>
