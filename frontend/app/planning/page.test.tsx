@@ -51,7 +51,6 @@ const EVENT: CalendarEvent = {
   startsAt: local(11, 15).toISOString(),
   endsAt: local(11, 16).toISOString(),
   isAllDay: false,
-  isDone: false,
   link: null,
   syncStatus: "Synced",
   syncError: null,

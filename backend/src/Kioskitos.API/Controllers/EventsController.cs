@@ -129,23 +129,9 @@ public sealed class EventsController(
             request.StartsAt!.Value,
             request.EndsAt,
             request.IsAllDay,
-            request.IsDone,
             request.Link is { } link ? new EventLink(link.Type!.Value, link.Id!.Value) : null);
 
         var result = await updateService.UpdateAsync(userId, eventId, command, ct);
-        return UpdateResponse(result);
-    }
-
-    /// <summary>Marks the event as done or not, without the rest of its data. Google Calendar is not changed.</summary>
-    [HttpPatch("{eventId:guid}/done")]
-    public async Task<ActionResult<EventDto>> SetDone(Guid eventId, SetEventDoneRequest request, CancellationToken ct)
-    {
-        if (!User.TryGetUserId(out var userId))
-        {
-            return Unauthorized();
-        }
-
-        var result = await updateService.SetDoneAsync(userId, eventId, request.IsDone!.Value, ct);
         return UpdateResponse(result);
     }
 

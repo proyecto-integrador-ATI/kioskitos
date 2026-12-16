@@ -162,7 +162,6 @@ describe("ProjectPage", () => {
           startsAt: "2026-12-22T00:00:00Z",
           endsAt: "2026-12-23T00:00:00Z",
           isAllDay: true,
-          isDone: false,
           link: { type: "Task", id: "t1", name: "Wireframes", projectId: "p1" },
           syncStatus: "Synced",
           syncError: null,

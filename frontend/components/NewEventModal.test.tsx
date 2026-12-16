@@ -26,7 +26,6 @@ const CREATED = {
   startsAt: "2026-12-22T00:00:00Z",
   endsAt: "2026-12-23T00:00:00Z",
   isAllDay: true,
-  isDone: false,
   link: null,
   syncStatus: "Synced",
   syncError: null,

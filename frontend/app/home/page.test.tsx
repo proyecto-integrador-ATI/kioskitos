@@ -133,7 +133,6 @@ describe("HomePage", () => {
       startsAt,
       endsAt,
       isAllDay: false,
-      isDone: false,
       link: null,
       syncStatus: "Synced",
       syncError: null,

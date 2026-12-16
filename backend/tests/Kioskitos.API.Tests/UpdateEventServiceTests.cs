@@ -39,10 +39,9 @@ public sealed class UpdateEventServiceTests
         string title = "Reunión",
         DateTimeOffset? startsAt = null,
         DateTimeOffset? endsAt = null,
-        bool isAllDay = false,
-        bool isDone = false) =>
+        bool isAllDay = false) =>
         new(title, "Nueva descripción", startsAt ?? NewStart, endsAt ?? (startsAt ?? NewStart).AddHours(2),
-            isAllDay, isDone, link);
+            isAllDay, link);
 
     [Fact]
     public async Task Update_SyncedEvent_UpdatesItInGoogleAndSavesOnce()
@@ -244,50 +243,5 @@ public sealed class UpdateEventServiceTests
         var result = await CreateService().UpdateAsync(UserId, calendarEvent.Id, Command(title: title), CancellationToken.None);
 
         Assert.Equal(UpdateEventError.InvalidData, result.Error);
-    }
-
-    [Fact]
-    public async Task Update_WithIsDone_MarksItDone()
-    {
-        _connections.Connect(UserId);
-        var calendarEvent = SavedEvent();
-
-        var result = await CreateService().UpdateAsync(
-            UserId, calendarEvent.Id, Command(isDone: true), CancellationToken.None);
-
-        Assert.True(result.Event!.IsDone);
-    }
-
-    [Fact]
-    public async Task SetDone_MarksItDoneWithoutCallingGoogle()
-    {
-        _connections.Connect(UserId);
-        var link = _links.Add(UserId, EventLinkType.Client, "Luna Café");
-        var calendarEvent = SavedEvent(link: link);
-
-        var result = await CreateService().SetDoneAsync(UserId, calendarEvent.Id, true, CancellationToken.None);
-
-        Assert.True(result.Succeeded);
-        Assert.True(calendarEvent.IsDone);
-        Assert.True(result.Event!.IsDone);
-        Assert.Equal("Luna Café", result.Event.Link!.Name);
-        Assert.Equal(EventSyncStatus.Synced, result.Event.SyncStatus);
-        Assert.Empty(_google.Updated);
-        Assert.Empty(_google.Inserted);
-        Assert.Equal(1, _events.SaveChangesCalls);
-
-        var undone = await CreateService().SetDoneAsync(UserId, calendarEvent.Id, false, CancellationToken.None);
-        Assert.False(undone.Event!.IsDone);
-    }
-
-    [Fact]
-    public async Task SetDone_EventOfAnotherUser_ReturnsNotFound()
-    {
-        var calendarEvent = SavedEvent(userId: Guid.NewGuid());
-
-        var result = await CreateService().SetDoneAsync(UserId, calendarEvent.Id, true, CancellationToken.None);
-
-        Assert.Equal(UpdateEventError.EventNotFound, result.Error);
-        Assert.False(calendarEvent.IsDone);
     }
 }

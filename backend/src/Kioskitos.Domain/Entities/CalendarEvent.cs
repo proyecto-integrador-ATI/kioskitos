@@ -28,7 +28,6 @@ public sealed class CalendarEvent
     public DateTime EndsAt { get; private set; }
 
     public bool IsAllDay { get; private set; }
-    public bool IsDone { get; private set; }
 
     public Guid? ClientId { get; private set; }
     public Guid? ProjectId { get; private set; }
@@ -100,20 +99,11 @@ public sealed class CalendarEvent
         DateTime startsAt,
         DateTime endsAt,
         bool isAllDay,
-        bool isDone,
         EventLink? link)
     {
         SetDetails(title, description, startsAt, endsAt, isAllDay, link);
-        IsDone = isDone;
         SyncStatus = EventSyncStatus.Pending;
         SyncError = null;
-        UpdatedAt = DateTime.UtcNow;
-    }
-
-    /// <summary>"Done" only lives in Kioskitos: Google events have no such state, so the sync status is kept.</summary>
-    public void SetDone(bool isDone)
-    {
-        IsDone = isDone;
         UpdatedAt = DateTime.UtcNow;
     }
 

@@ -25,7 +25,6 @@ const PENDING = {
   startsAt: "2026-12-22T00:00:00Z",
   endsAt: "2026-12-23T00:00:00Z",
   isAllDay: true,
-  isDone: false,
   link: { type: "Project", id: "p1", name: "Website" },
   syncStatus: "Pending",
   syncError: "NotConnected",
@@ -87,11 +86,10 @@ describe("EventPage", () => {
       googleEventId: "g1",
     };
 
-    /** Answers the event, the form's lists and the PUT/PATCH with the given answers. */
-    function mockApi(answers: { put?: (body: Record<string, unknown>) => Promise<unknown>; patch?: () => Promise<unknown> }) {
+    /** Answers the event, the form's lists and the PUT with the given answer. */
+    function mockApi(answers: { put?: (body: Record<string, unknown>) => Promise<unknown> }) {
       apiFetch.mockImplementation((path: string, init?: RequestInit) => {
         if (path === "/api/events/e1" && init?.method === "PUT") return answers.put!(JSON.parse(init.body as string));
-        if (path === "/api/events/e1/done" && init?.method === "PATCH") return answers.patch!();
         if (path === "/api/events/e1") return Promise.resolve(SYNCED);
         if (path === "/api/clients") return Promise.resolve([{ id: "c1", name: "Luna Café" }, { id: "c2", name: "Acme" }]);
         if (path === "/api/projects") return Promise.resolve([{ id: "p1", name: "Website", clientName: "Luna Café" }]);
@@ -115,7 +113,6 @@ describe("EventPage", () => {
       expect(form.getByLabelText("Título")).toHaveValue("Entrega");
       expect(form.getByLabelText("Descripción (opcional)")).toHaveValue("Archivos finales");
       expect(form.getByLabelText("Todo el día")).not.toBeChecked();
-      expect(form.getByLabelText("Realizado")).not.toBeChecked();
       expect(form.getByLabelText("Hora de inicio")).toHaveValue(timeOf("2026-12-22T13:00:00Z"));
       expect(await form.findByRole("option", { name: "Luna Café" })).toBeInTheDocument();
       expect(form.getByLabelText("Cliente")).toHaveValue("c1");
@@ -123,7 +120,6 @@ describe("EventPage", () => {
       await user.clear(form.getByLabelText("Título"));
       await user.type(form.getByLabelText("Título"), "Reunión");
       await user.selectOptions(form.getByLabelText("Cliente"), "c2");
-      await user.click(form.getByLabelText("Realizado"));
       await user.click(form.getByRole("button", { name: "Guardar cambios" }));
 
       expect(await screen.findByRole("heading", { name: "Reunión" })).toBeInTheDocument();
@@ -137,7 +133,6 @@ describe("EventPage", () => {
         startsAt: "2026-12-22T13:00:00.000Z",
         endsAt: "2026-12-22T14:00:00.000Z",
         link: { type: "Client", id: "c2" },
-        isDone: true,
       });
     });
 
@@ -199,29 +194,6 @@ describe("EventPage", () => {
       expect(apiFetch).not.toHaveBeenCalledWith("/api/events/e1", expect.objectContaining({ method: "PUT" }));
     });
 
-    it("marks the event as done without opening the form", async () => {
-      mockApi({ patch: () => Promise.resolve({ ...SYNCED, isDone: true }) });
-      const user = userEvent.setup();
-      render(<EventPage />);
-
-      await user.click(await screen.findByRole("button", { name: "Marcar como realizado" }));
-
-      expect(await screen.findByRole("button", { name: "Desmarcar realizado" })).toBeInTheDocument();
-      expect(screen.getByText("Realizado")).toBeInTheDocument();
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(sentBody("PATCH")).toEqual({ isDone: true });
-    });
-
-    it("shows an error when marking as done fails", async () => {
-      mockApi({ patch: () => Promise.reject(new Error("network")) });
-      const user = userEvent.setup();
-      render(<EventPage />);
-
-      await user.click(await screen.findByRole("button", { name: "Marcar como realizado" }));
-
-      expect(await screen.findByText("No pudimos guardar los cambios. Probá de nuevo.")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Marcar como realizado" })).toBeEnabled();
-    });
   });
 });
 

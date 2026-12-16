@@ -29,8 +29,7 @@ public sealed class EventsEndpointTests(KioskitosWebApplicationFactory factory)
         { "GET", $"/api/events/{Guid.NewGuid()}" },
         { "GET", "/api/events" },
         { "POST", $"/api/events/{Guid.NewGuid()}/sync" },
-        { "PUT", $"/api/events/{Guid.NewGuid()}" },
-        { "PATCH", $"/api/events/{Guid.NewGuid()}/done" }
+        { "PUT", $"/api/events/{Guid.NewGuid()}" }
     };
 
     [Theory]
@@ -181,11 +180,7 @@ public sealed class EventsEndpointTests(KioskitosWebApplicationFactory factory)
         });
         Assert.Equal(HttpStatusCode.NotFound, update.StatusCode);
         Assert.Equal("event_not_found", await ErrorCodeAsync(update));
-
-        var done = await client.PatchAsJsonAsync($"/api/events/{foreign.Id}/done", new { isDone = true });
-        Assert.Equal(HttpStatusCode.NotFound, done.StatusCode);
         Assert.Equal("Hidden", foreign.Title);
-        Assert.False(foreign.IsDone);
     }
 
     [Fact]
@@ -201,7 +196,6 @@ public sealed class EventsEndpointTests(KioskitosWebApplicationFactory factory)
             description = "Con Ana",
             startsAt = "2026-12-23T10:00:00-03:00",
             endsAt = "2026-12-23T11:30:00-03:00",
-            isDone = true,
             link = new { type = "Client", id = link.Id }
         });
 
@@ -209,7 +203,6 @@ public sealed class EventsEndpointTests(KioskitosWebApplicationFactory factory)
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Reunión", json.GetProperty("title").GetString());
         Assert.Equal("2026-12-23T13:00:00Z", json.GetProperty("startsAt").GetString());
-        Assert.True(json.GetProperty("isDone").GetBoolean());
         Assert.Equal("Luna Café", json.GetProperty("link").GetProperty("name").GetString());
         Assert.Equal("Synced", json.GetProperty("syncStatus").GetString());
         Assert.Equal("Reunión · Luna Café", Assert.Single(_google.Updated).Data.Summary);
@@ -270,32 +263,6 @@ public sealed class EventsEndpointTests(KioskitosWebApplicationFactory factory)
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal("link_not_found", await ErrorCodeAsync(response));
-    }
-
-    [Fact]
-    public async Task SetDone_MarksTheEventWithoutCallingGoogle()
-    {
-        var calendarEvent = SavedSyncedEvent();
-        _connections.Connect(_user.Id);
-
-        var response = await CreateClient(_user).PatchAsJsonAsync($"/api/events/{calendarEvent.Id}/done", new { isDone = true });
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.True(json.GetProperty("isDone").GetBoolean());
-        Assert.Equal("Synced", json.GetProperty("syncStatus").GetString());
-        Assert.Empty(_google.Updated);
-    }
-
-    [Fact]
-    public async Task SetDone_WithoutIsDone_ReturnsBadRequest()
-    {
-        var calendarEvent = SavedSyncedEvent();
-
-        var response = await CreateClient(_user).PatchAsJsonAsync($"/api/events/{calendarEvent.Id}/done", new { });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.False(calendarEvent.IsDone);
     }
 
     private CalendarEvent SavedSyncedEvent()

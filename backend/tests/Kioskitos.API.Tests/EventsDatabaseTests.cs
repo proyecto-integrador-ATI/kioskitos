@@ -276,7 +276,7 @@ public sealed class EventsDatabaseTests(KioskitosWebApplicationFactory factory)
                     new GoogleEventSynchronizer(connections, new PrefixTokenProtector(), google));
 
                 var result = await service.UpdateAsync(user.Id, calendarEvent.Id, new UpdateEventCommand(
-                    "Reunión", null, Start, Start.AddHours(2), false, true,
+                    "Reunión", null, Start, Start.AddHours(2), false,
                     new EventLink(EventLinkType.Client, client.Id)), ct);
 
                 Assert.True(result.Succeeded);
@@ -289,7 +289,6 @@ public sealed class EventsDatabaseTests(KioskitosWebApplicationFactory factory)
             Assert.Equal("Reunión", stored!.Title);
             Assert.Equal(client.Id, stored.ClientId);
             Assert.Null(stored.TaskId);
-            Assert.True(stored.IsDone);
             Assert.Equal(Start.AddHours(2), stored.EndsAt);
             Assert.Equal("google-id", stored.GoogleEventId);
             Assert.Equal(EventSyncStatus.Synced, stored.SyncStatus);
