@@ -365,12 +365,14 @@ public sealed class ProjectsDatabaseTests(KioskitosWebApplicationFactory factory
                 clientId = otherClient.Id,
                 name = "App",
                 status = "InProgress",
-                tags = new[] { "branding", "Web" }
+                tags = new[] { "branding", "Web" },
+                version = 0
             });
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
             var detail = await http.GetFromJsonAsync<JsonElement>($"/api/projects/{projectId}");
             Assert.Equal("App", detail.GetProperty("name").GetString());
+            Assert.Equal(1, detail.GetProperty("version").GetInt32());
             Assert.Equal(otherClient.Id, detail.GetProperty("clientId").GetGuid());
             Assert.Equal(JsonValueKind.Null, detail.GetProperty("description").ValueKind);
             Assert.Equal(
@@ -763,6 +765,73 @@ public sealed class ProjectsDatabaseTests(KioskitosWebApplicationFactory factory
                 .ToDictionaryAsync(s => s.Id, s => s.StageNameId);
             Assert.Equal(testing.Id, stored[design.Id]);
             Assert.Equal(development.StageNameId, stored[development.Id]);
+        }
+        finally
+        {
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    [RequiresDatabaseFact]
+    public async Task ChangeStatus_WhenTheProjectWasEditedConcurrently_RetriesAndKeepsTheEdit()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "projects-status-race@example.com", "Db User");
+        var client = new Client(user.Id, "Acme", null, null);
+        client.AddContact("Ana", "ana@acme.com", "099123456");
+        var project = new Project(user.Id, client.Id, "App", "Old", null, null, false, null);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(user);
+            db.Clients.Add(client);
+            db.Projects.Add(project);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            // Request B loads the project and changes its status, but has not saved yet.
+            using var scopeB = factory.Services.CreateScope();
+            var projectsB = scopeB.ServiceProvider.GetRequiredService<IProjectRepository>();
+            var projectB = await projectsB.GetForUpdateAsync(user.Id, project.Id, CancellationToken.None);
+            projectB!.ChangeStatus(ProjectStatus.Finished);
+
+            // Meanwhile request A edits the description from the form, at the version it read.
+            using (var scopeA = factory.Services.CreateScope())
+            {
+                var resultA = await scopeA.ServiceProvider.GetRequiredService<UpdateProjectService>().UpdateAsync(
+                    user.Id,
+                    project.Id,
+                    new UpdateProjectCommand(client.Id, "App", "Newer", null, null, ProjectStatus.Planning, null, [], 0),
+                    CancellationToken.None);
+                Assert.True(resultA.Succeeded);
+            }
+
+            // A bumped Version, so B's stale save is rejected instead of writing back "Old";
+            // the service's retry changes the status on top of A's edit.
+            Assert.False(await projectsB.TrySaveChangesAsync(CancellationToken.None));
+            var retryB = await scopeB.ServiceProvider.GetRequiredService<UpdateProjectService>().ChangeStatusAsync(
+                user.Id, project.Id, ProjectStatus.Finished, CancellationToken.None);
+            Assert.True(retryB.Succeeded);
+
+            using var verifyScope = factory.Services.CreateScope();
+            var stored = await verifyScope.ServiceProvider.GetRequiredService<AppDbContext>().Projects.AsNoTracking()
+                .SingleAsync(p => p.Id == project.Id);
+            Assert.Equal("Newer", stored.Description);
+            Assert.Equal(ProjectStatus.Finished, stored.Status);
+            Assert.Equal(2, stored.Version);
+
+            // A form still open at version 1 can no longer overwrite the status change.
+            using var staleScope = factory.Services.CreateScope();
+            var stale = await staleScope.ServiceProvider.GetRequiredService<UpdateProjectService>().UpdateAsync(
+                user.Id,
+                project.Id,
+                new UpdateProjectCommand(client.Id, "App", "Stale", null, null, ProjectStatus.Planning, null, [], 1),
+                CancellationToken.None);
+            Assert.Equal(UpdateProjectError.ProjectChanged, stale.Error);
         }
         finally
         {

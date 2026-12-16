@@ -152,8 +152,8 @@ function ProjectDetail() {
     setSavingStatus(true);
     setStatusError(null);
     try {
-      const updated = await changeProjectStatus(project, status);
-      setState({ kind: "loaded", project: { ...project, status: updated.status } });
+      const updated = await changeProjectStatus(project.id, status);
+      setState({ kind: "loaded", project: { ...project, status: updated.status, version: updated.version } });
     } catch {
       setStatusError("No pudimos cambiar el estado del proyecto. Probá de nuevo.");
     } finally {

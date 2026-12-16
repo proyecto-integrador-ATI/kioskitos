@@ -16,4 +16,8 @@ public sealed record UpdateProjectRequest(
     [Required] ProjectStatus? Status,
     DateOnly? DueDate,
     // Each tag's length is validated by UpdateProjectService.
-    List<string>? Tags);
+    List<string>? Tags,
+    // The version read with the project, so a save based on stale data is rejected.
+    [Required] int? Version);
+
+public sealed record ChangeProjectStatusRequest([Required] ProjectStatus? Status);
