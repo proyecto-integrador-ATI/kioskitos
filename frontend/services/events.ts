@@ -2,6 +2,7 @@ import { apiFetch } from "./api";
 import { ApiError } from "./apiError";
 import { getToken } from "./auth";
 import { addDays, formatLongDate, todayIso } from "./dates";
+import { SESSION_EXPIRED_MESSAGE } from "./session";
 
 export type EventLinkType = "Client" | "Project" | "Stage" | "Task";
 
@@ -223,7 +224,7 @@ function eventErrorMessage(err: unknown, fallback: string): string {
   if (!(err instanceof ApiError)) return fallback;
   const errorCode = err.problem?.errorCode;
   if (errorCode && EVENT_ERROR_MESSAGES[errorCode]) return EVENT_ERROR_MESSAGES[errorCode];
-  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
+  if (err.status === 401) return SESSION_EXPIRED_MESSAGE;
   if (err.status === 400) return EVENT_ERROR_MESSAGES.invalid_data;
   return fallback;
 }

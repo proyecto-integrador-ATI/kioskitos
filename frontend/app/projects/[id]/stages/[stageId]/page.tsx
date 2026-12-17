@@ -27,6 +27,7 @@ import {
   type StageInput,
 } from "../../../../../services/projects";
 import type { ProjectTask } from "../../../../../services/tasks";
+import { SESSION_EXPIRED_MESSAGE } from "../../../../../services/session";
 
 const UPDATE_STAGE_ERRORS: Record<string, string> = {
   project_not_found: "El proyecto ya no existe.",
@@ -42,7 +43,7 @@ function updateStageErrorMessage(err: unknown) {
   if (!(err instanceof ApiError)) return UPDATE_STAGE_GENERIC_ERROR;
   const errorCode = err.problem?.errorCode;
   if (errorCode && UPDATE_STAGE_ERRORS[errorCode]) return UPDATE_STAGE_ERRORS[errorCode];
-  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
+  if (err.status === 401) return SESSION_EXPIRED_MESSAGE;
   if (err.status === 400) return UPDATE_STAGE_ERRORS.invalid_data;
   return UPDATE_STAGE_GENERIC_ERROR;
 }

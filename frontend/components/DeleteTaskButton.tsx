@@ -5,6 +5,7 @@ import { ApiError } from "../services/apiError";
 import { deleteTask } from "../services/tasks";
 import { Button } from "./Button";
 import { ConfirmDeleteModal } from "./Modal";
+import { SESSION_EXPIRED_MESSAGE } from "../services/session";
 
 type Props = {
   projectId: string;
@@ -18,7 +19,7 @@ function errorMessage(err: unknown) {
     return "Esta tarea ya no existe.";
   }
   if (err instanceof ApiError && err.status === 401) {
-    return "Tu sesión venció. Volvé a iniciar sesión.";
+    return SESSION_EXPIRED_MESSAGE;
   }
   return "No pudimos eliminar la tarea. Probá de nuevo.";
 }

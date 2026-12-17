@@ -7,6 +7,7 @@ import { ApiError } from "../services/apiError";
 import { getToken } from "../services/auth";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
+import { SESSION_EXPIRED_MESSAGE } from "../services/session";
 
 // Same scope as GoogleCalendarScopes.AppCreated in the backend (least privilege).
 const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.app.created";
@@ -44,7 +45,7 @@ function ConnectCalendar() {
       const message =
         (errorCode && ERROR_MESSAGES[errorCode]) ??
         (e instanceof ApiError && e.status === 401
-          ? "Tu sesión venció. Volvé a iniciar sesión."
+          ? SESSION_EXPIRED_MESSAGE
           : "No pudimos conectar Google Calendar.");
       setStatus({ kind: "error", message, errorCode });
     }

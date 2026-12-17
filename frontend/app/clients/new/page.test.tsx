@@ -6,7 +6,8 @@ import { ApiError } from "../../../services/apiError";
 import NewClientPage from "./page";
 
 const replace = vi.fn();
-const router = { replace };
+const push = vi.fn();
+const router = { replace, push };
 const apiFetch = vi.fn();
 
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -150,6 +151,12 @@ describe("NewClientPage", () => {
     await fillValidClient();
     await submit();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión venció");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión venció. Ingresá de nuevo para seguir.");
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Email")).toHaveValue("ana@sur.uy");
+
+    window.history.replaceState(null, "", "/clients/new");
+    await userEvent.click(screen.getByRole("button", { name: "Ingresar de nuevo" }));
+    expect(push).toHaveBeenCalledWith("/login?expired=1&next=%2Fclients%2Fnew");
   });
 });

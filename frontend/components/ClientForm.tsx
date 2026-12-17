@@ -9,6 +9,7 @@ import type { Client } from "../services/clients";
 import { Button, ButtonLink } from "./Button";
 import { Alert, Notice } from "./Feedback";
 import { Field, TextArea, TextInput } from "./Field";
+import { SESSION_EXPIRED_MESSAGE } from "../services/session";
 
 const optional = (max: number, message: string) =>
   z
@@ -112,7 +113,7 @@ export function ClientForm({
         err instanceof ApiError && err.status === 400
           ? "Revisá los datos ingresados."
           : err instanceof ApiError && err.status === 401
-            ? "Tu sesión venció. Volvé a iniciar sesión."
+            ? SESSION_EXPIRED_MESSAGE
             : failureMessage;
       setResult({ kind: "error", message });
     }

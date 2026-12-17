@@ -1,11 +1,13 @@
 "use client";
 
 import { GoogleLogin, GoogleOAuthProvider } from "@react-oauth/google";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { Notice } from "../../components/Feedback";
 import { Logo } from "../../components/Logo";
 import { apiFetch } from "../../services/api";
-import { getToken, saveToken } from "../../services/auth";
+import { hasValidSession, saveToken } from "../../services/auth";
+import { safeNextPath, SESSION_EXPIRED_MESSAGE } from "../../services/session";
 
 type AuthResult = { accessToken: string; name: string; isNewUser: boolean };
 
@@ -103,13 +105,24 @@ function Note({ note, index }: { note: SampleNote; index: number }) {
   );
 }
 
+// Read on demand, not with useSearchParams, so the redirect does not wait for a Suspense boundary.
+const afterLoginPath = () => safeNextPath(new URLSearchParams(window.location.search).get("next")) ?? "/home";
+
+function ExpiredSessionNotice() {
+  const expired = useSearchParams().get("expired") === "1";
+  return expired ? <Notice>{SESSION_EXPIRED_MESSAGE}</Notice> : null;
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (getToken()) router.replace("/home");
+    if (hasValidSession()) router.replace(afterLoginPath());
   }, [router]);
+
+  // The page stays hidden (cacheComponents) after leaving it, so drop a stale error.
+  useLayoutEffect(() => () => setError(null), []);
 
   async function handleLogin(idToken?: string) {
     if (!idToken) {
@@ -122,7 +135,7 @@ export default function LoginPage() {
         body: JSON.stringify({ idToken }),
       });
       saveToken(result.accessToken);
-      router.replace("/home");
+      router.replace(afterLoginPath());
     } catch {
       setError("No pudimos iniciar sesión. Probá de nuevo.");
     }
@@ -144,6 +157,10 @@ export default function LoginPage() {
             >
               Ordená todos tus proyectos en un solo lugar
             </h1>
+            {/* useSearchParams needs a Suspense boundary because cacheComponents is enabled. */}
+            <Suspense fallback={null}>
+              <ExpiredSessionNotice />
+            </Suspense>
             <div
               className="flex flex-col items-start gap-3 motion-safe:animate-fade-up"
               style={{ animationDelay: `${TEXT_START + 2 * TEXT_DELAY}ms` }}

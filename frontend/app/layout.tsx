@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Bitcount_Grid_Single, Boldonse, Geist, Geist_Mono, Inter } from "next/font/google";
+import { Suspense } from "react";
+import { SessionGuard } from "../components/SessionGuard";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -39,7 +41,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="es"
       className={`${geistSans.variable} ${geistMono.variable} ${boldonse.variable} ${bitcount.variable} ${inter.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {/* usePathname needs a Suspense boundary because cacheComponents is enabled. */}
+        <Suspense fallback={null}>
+          <SessionGuard />
+        </Suspense>
+        {children}
+      </body>
     </html>
   );
 }
