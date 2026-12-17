@@ -45,7 +45,6 @@ const eventSchema = z
       .min(1, "El título es obligatorio.")
       .max(EVENT_TITLE_MAX_LENGTH, `El título no puede superar los ${EVENT_TITLE_MAX_LENGTH} caracteres.`),
     isAllDay: z.boolean(),
-    isDone: z.boolean(),
     startDate: z.string().min(1, "Elegí la fecha de inicio."),
     startTime: z.string(),
     endDate: z.string(),
@@ -92,14 +91,14 @@ export type EventFormLink = { type: EventLinkType; id: string; projectId?: strin
 
 type Option = { id: string; name: string };
 
-/** What the form submits. isDone is only there when editing an event. */
-export type EventFormInput = CreateEventInput & { isDone?: boolean };
+/** What the form submits, for creating and for editing. */
+export type EventFormInput = CreateEventInput;
 
 type EventFormProps = {
   initialLink?: EventFormLink;
   /** Date to start from, e.g. the due date of the linked entity ("YYYY-MM-DD"). */
   suggestedDate?: string;
-  /** Event to edit: fills the form with its data and adds "Realizado". */
+  /** Event to edit: fills the form with its data. */
   event?: CalendarEvent;
   submitLabel?: string;
   submittingLabel?: string;
@@ -113,7 +112,6 @@ function blankValues(initialLink?: EventFormLink, suggestedDate?: string): FormI
   return {
     title: "",
     isAllDay: false,
-    isDone: false,
     startDate: date,
     startTime: "09:00",
     endDate: date,
@@ -130,7 +128,6 @@ function eventValues(event: CalendarEvent): FormInput {
   return {
     title: event.title,
     ...fromEventDates(event),
-    isDone: event.isDone,
     description: event.description ?? "",
     linkType: link?.type ?? "",
     linkProjectId: link && needsProject(link.type) ? (link.projectId ?? "") : "",
@@ -138,16 +135,13 @@ function eventValues(event: CalendarEvent): FormInput {
   };
 }
 
-function toInput(data: FormOutput, editing: boolean): EventFormInput {
-  const input: EventFormInput = {
+function toInput(data: FormOutput): EventFormInput {
+  return {
     title: data.title,
     description: data.description || undefined,
     ...toEventDates({ ...data, endDate: data.endDate || data.startDate }),
     link: data.linkType ? { type: data.linkType, id: data.linkId } : undefined,
   };
-  // "Realizado" is only in the edit form; creating sends the same body as before.
-  if (editing) input.isDone = data.isDone;
-  return input;
 }
 
 /** Loads the options of the entity select: clients, projects, or the stages or tasks of a project. */
@@ -228,7 +222,7 @@ export function EventForm({
   async function submit(data: FormOutput) {
     setSubmitError(null);
     // On error the form keeps what the user typed so they can retry.
-    setSubmitError(await onSubmit(toInput(data, !!event)));
+    setSubmitError(await onSubmit(toInput(data)));
   }
 
   type FieldName = "title" | "startDate" | "startTime" | "endDate" | "endTime" | "description";
@@ -253,10 +247,7 @@ export function EventForm({
         <TextInput {...fieldProps("title")} autoFocus maxLength={EVENT_TITLE_MAX_LENGTH} placeholder="Ej.: Entrega" />
       </Field>
 
-      <div className="flex flex-wrap gap-x-6 gap-y-2">
-        <Checkbox label="Todo el día" {...register("isAllDay")} />
-        {event && <Checkbox label="Realizado" {...register("isDone")} />}
-      </div>
+      <Checkbox label="Todo el día" {...register("isAllDay")} />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Fecha de inicio" {...fieldError("startDate")}>

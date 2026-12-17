@@ -24,6 +24,8 @@ public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options)
     // The library requires a user identifier for its token store; nothing is stored here.
     private const string FlowUserId = "kioskitos";
 
+    // Every user is assumed to be in Uruguay for now (see README, "Time zone"). Supporting other
+    // countries needs a time zone per user, used here and when creating the calendar.
     private const string TimeZone = "America/Montevideo";
 
     public async Task<GoogleTokenResult?> ExchangeCodeAsync(string code, CancellationToken ct)

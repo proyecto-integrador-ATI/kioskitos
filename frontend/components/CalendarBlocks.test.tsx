@@ -36,7 +36,6 @@ const EVENT: CalendarEvent = {
   startsAt: local(10),
   endsAt: local(11, 30),
   isAllDay: false,
-  isDone: false,
   link: null,
   syncStatus: "Synced",
   syncError: null,

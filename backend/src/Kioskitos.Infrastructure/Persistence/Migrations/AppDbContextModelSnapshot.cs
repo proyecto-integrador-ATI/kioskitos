@@ -48,9 +48,6 @@ namespace Kioskitos.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsAllDay")
                         .HasColumnType("boolean");
 
-                    b.Property<bool>("IsDone")
-                        .HasColumnType("boolean");
-
                     b.Property<Guid?>("ProjectId")
                         .HasColumnType("uuid");
 

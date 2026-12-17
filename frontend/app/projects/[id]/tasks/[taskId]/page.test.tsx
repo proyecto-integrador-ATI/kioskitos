@@ -58,7 +58,6 @@ const EVENT = {
   startsAt: "2027-02-25T00:00:00Z",
   endsAt: "2027-02-26T00:00:00Z",
   isAllDay: true,
-  isDone: false,
   link: { type: "Task", id: "t1", name: "Wireframes", projectId: "p1" },
   syncStatus: "Pending",
   syncError: "NotConnected",

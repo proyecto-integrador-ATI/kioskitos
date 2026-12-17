@@ -91,12 +91,11 @@ public sealed class CalendarEventTests
         var clientId = Guid.NewGuid();
         var day = new DateTime(2026, 12, 24, 0, 0, 0, DateTimeKind.Utc);
 
-        calendarEvent.Update("  Reunión  ", "  ", day, day.AddDays(1), true, true, new EventLink(EventLinkType.Client, clientId));
+        calendarEvent.Update("  Reunión  ", "  ", day, day.AddDays(1), true, new EventLink(EventLinkType.Client, clientId));
 
         Assert.Equal("Reunión", calendarEvent.Title);
         Assert.Null(calendarEvent.Description);
         Assert.True(calendarEvent.IsAllDay);
-        Assert.True(calendarEvent.IsDone);
         Assert.Equal(clientId, calendarEvent.ClientId);
         Assert.Null(calendarEvent.TaskId);
         Assert.Equal(EventSyncStatus.Pending, calendarEvent.SyncStatus);
@@ -112,25 +111,13 @@ public sealed class CalendarEventTests
         calendarEvent.MarkSynced("google-id");
 
         Assert.Throws<ArgumentException>(() =>
-            calendarEvent.Update("Reunión", null, Start, Start, false, false, null));
+            calendarEvent.Update("Reunión", null, Start, Start, false, null));
         Assert.Throws<ArgumentException>(() =>
-            calendarEvent.Update("Reunión", null, Start, Start.AddHours(1), false, false,
+            calendarEvent.Update("Reunión", null, Start, Start.AddHours(1), false,
                 new EventLink(EventLinkType.Client, Guid.Empty)));
 
         Assert.Equal("Entrega", calendarEvent.Title);
         Assert.Equal(link, calendarEvent.Link);
-        Assert.Equal(EventSyncStatus.Synced, calendarEvent.SyncStatus);
-    }
-
-    [Fact]
-    public void SetDone_KeepsTheSyncStatus()
-    {
-        var calendarEvent = new CalendarEvent(UserId, "Reunión", null, Start, Start.AddHours(1), false, null);
-        calendarEvent.MarkSynced("google-id");
-
-        calendarEvent.SetDone(true);
-
-        Assert.True(calendarEvent.IsDone);
         Assert.Equal(EventSyncStatus.Synced, calendarEvent.SyncStatus);
     }
 

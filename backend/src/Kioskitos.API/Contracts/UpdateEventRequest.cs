@@ -10,8 +10,5 @@ public sealed record UpdateEventRequest(
     [Required] DateTimeOffset? StartsAt,
     DateTimeOffset? EndsAt,
     bool IsAllDay,
-    bool IsDone,
     // Omitted (or null) to remove the link.
     EventLinkRequest? Link);
-
-public sealed record SetEventDoneRequest([Required] bool? IsDone);

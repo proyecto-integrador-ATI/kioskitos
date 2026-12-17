@@ -6,8 +6,8 @@ import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "
 import { AppShell } from "../../../components/AppShell";
 import { Button } from "../../../components/Button";
 import { EditEventModal } from "../../../components/EditEventModal";
-import { EventDoneBadge, EventSyncPanel } from "../../../components/EventSyncStatus";
-import { Alert, LoadError, Loading, Notice } from "../../../components/Feedback";
+import { EventSyncPanel } from "../../../components/EventSyncStatus";
+import { LoadError, Loading, Notice } from "../../../components/Feedback";
 import { PageHeader } from "../../../components/PageHeader";
 import { ScheduleEventButton } from "../../../components/ScheduleEventButton";
 import { ApiError } from "../../../services/apiError";
@@ -17,8 +17,6 @@ import {
   getEvent,
   LINK_TYPE_LABELS,
   linkHref,
-  setEventDone,
-  updateEventErrorMessage,
   type CalendarEvent,
 } from "../../../services/events";
 import { takeNotice } from "../../../services/notice";
@@ -34,14 +32,11 @@ function EventDetail() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [notice, setNoticeMessage] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [togglingDone, setTogglingDone] = useState(false);
-  const [doneError, setDoneError] = useState<string | null>(null);
 
   // cacheComponents hides the page instead of unmounting it: drop the one-shot messages and the modal.
   useLayoutEffect(
     () => () => {
       setNoticeMessage(null);
-      setDoneError(null);
       setEditing(false);
     },
     [],
@@ -87,7 +82,6 @@ function EventDetail() {
 
   function edited(updated: CalendarEvent) {
     setState({ kind: "loaded", event: updated });
-    setDoneError(null);
     // The sync panel below explains why a pending change is not in Google and offers the retry.
     setNoticeMessage(
       updated.syncStatus === "Synced"
@@ -96,30 +90,13 @@ function EventDetail() {
     );
   }
 
-  async function toggleDone() {
-    setTogglingDone(true);
-    setDoneError(null);
-    setNoticeMessage(null);
-    try {
-      setState({ kind: "loaded", event: await setEventDone(event.id, !event.isDone) });
-    } catch (err) {
-      setDoneError(updateEventErrorMessage(err));
-    } finally {
-      setTogglingDone(false);
-    }
-  }
-
   return (
     <>
       <PageHeader
         title={event.title}
         breadcrumb={breadcrumb}
-        badge={event.isDone && <EventDoneBadge />}
         actions={
           <>
-            <Button variant="secondary" onClick={toggleDone} disabled={togglingDone}>
-              {togglingDone ? "Guardando…" : event.isDone ? "Desmarcar realizado" : "Marcar como realizado"}
-            </Button>
             <Button variant="secondary" onClick={() => setEditing(true)}>
               Editar evento
             </Button>
@@ -128,7 +105,6 @@ function EventDetail() {
         }
       />
       {notice && <Notice>{notice}</Notice>}
-      {doneError && <Alert>{doneError}</Alert>}
 
       <dl className="flex max-w-[720px] flex-col gap-3 text-small">
         <DataRow label="Cuándo">{formatEventDates(event)}</DataRow>

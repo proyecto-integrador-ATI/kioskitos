@@ -61,7 +61,7 @@ public sealed class SyncEventServiceTests
     {
         var calendarEvent = SavedPendingEvent();
         calendarEvent.MarkSynced("google-id");
-        calendarEvent.Update("Reunión", null, Start, Start.AddHours(2), false, false, null);
+        calendarEvent.Update("Reunión", null, Start, Start.AddHours(2), false, null);
         calendarEvent.MarkPending(EventSyncError.GoogleUnavailable);
         _connections.Connect(UserId);
 

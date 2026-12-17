@@ -36,7 +36,6 @@ export type CalendarEvent = {
   startsAt: string;
   endsAt: string;
   isAllDay: boolean;
-  isDone: boolean;
   /** Null when the event has no link, or when the linked entity was deleted. */
   link: EventLinkInfo | null;
   syncStatus: EventSyncStatus;
@@ -56,7 +55,7 @@ export type CreateEventInput = {
 };
 
 /** Edits replace the whole event: a missing link removes it. */
-export type UpdateEventInput = CreateEventInput & { isDone: boolean };
+export type UpdateEventInput = CreateEventInput;
 
 const authHeaders = () => ({ Authorization: `Bearer ${getToken()}` });
 
@@ -106,14 +105,6 @@ export const updateEvent = (id: string, input: UpdateEventInput) =>
     method: "PUT",
     headers: authHeaders(),
     body: JSON.stringify(input),
-  });
-
-/** Marks the event as done or not. It does not touch Google Calendar. */
-export const setEventDone = (id: string, isDone: boolean) =>
-  apiFetch<CalendarEvent>(`/api/events/${id}/done`, {
-    method: "PATCH",
-    headers: authHeaders(),
-    body: JSON.stringify({ isDone }),
   });
 
 export type EventDates = {
@@ -241,6 +232,6 @@ function eventErrorMessage(err: unknown, fallback: string): string {
 export const createEventErrorMessage = (err: unknown) =>
   eventErrorMessage(err, "No pudimos crear el evento. Probá de nuevo.");
 
-/** Spanish message for a failed updateEvent or setEventDone. */
+/** Spanish message for a failed updateEvent. */
 export const updateEventErrorMessage = (err: unknown) =>
   eventErrorMessage(err, "No pudimos guardar los cambios. Probá de nuevo.");

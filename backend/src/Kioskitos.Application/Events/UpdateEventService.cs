@@ -12,7 +12,6 @@ public sealed record UpdateEventCommand(
     DateTimeOffset StartsAt,
     DateTimeOffset? EndsAt,
     bool IsAllDay,
-    bool IsDone,
     EventLink? Link);
 
 public enum UpdateEventError
@@ -78,7 +77,7 @@ public sealed class UpdateEventService(
         }
 
         calendarEvent.Update(
-            command.Title, command.Description, startsAt, endsAt, command.IsAllDay, command.IsDone, command.Link);
+            command.Title, command.Description, startsAt, endsAt, command.IsAllDay, command.Link);
 
         // As when creating: Google first, then a single save with the outcome. The edit is kept even
         // when Google fails; the event is then pending until a retry reaches Google.
@@ -89,24 +88,5 @@ public sealed class UpdateEventService(
         return await events.TrySaveChangesAsync(ct)
             ? UpdateEventResult.Success(calendarEvent.ToDto(linkInfo))
             : UpdateEventResult.Failure(UpdateEventError.Conflict);
-    }
-
-    /// <summary>Marks the event as done or not. Google is not called: it has no such state.</summary>
-    public async Task<UpdateEventResult> SetDoneAsync(Guid userId, Guid eventId, bool isDone, CancellationToken ct)
-    {
-        var calendarEvent = await events.FindForUpdateAsync(userId, eventId, ct);
-        if (calendarEvent is null)
-        {
-            return UpdateEventResult.Failure(UpdateEventError.EventNotFound);
-        }
-
-        calendarEvent.SetDone(isDone);
-
-        if (!await events.TrySaveChangesAsync(ct))
-        {
-            return UpdateEventResult.Failure(UpdateEventError.Conflict);
-        }
-
-        return UpdateEventResult.Success(calendarEvent.ToDto(await links.LinkOfAsync(userId, calendarEvent, ct)));
     }
 }

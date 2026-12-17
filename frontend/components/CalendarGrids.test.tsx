@@ -39,7 +39,6 @@ const event = (id: string, title: string, startsAt: string, endsAt: string, isAl
   startsAt,
   endsAt,
   isAllDay,
-  isDone: false,
   link: null,
   syncStatus: "Synced",
   syncError: null,

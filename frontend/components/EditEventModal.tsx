@@ -19,7 +19,7 @@ export function EditEventModal({ event, onClose, onSaved }: EditEventModalProps)
   async function save(input: EventFormInput) {
     setSubmitting(true);
     try {
-      const saved = await updateEvent(event.id, { ...input, isDone: input.isDone ?? event.isDone });
+      const saved = await updateEvent(event.id, input);
       onSaved(saved);
       onClose();
       return null;
