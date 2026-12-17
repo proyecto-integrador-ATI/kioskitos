@@ -11,6 +11,7 @@ import { getToken } from "../../../../../../services/auth";
 import { setNotice } from "../../../../../../services/notice";
 import { getProject, listTags, type Project } from "../../../../../../services/projects";
 import { getTask, updateTask, type ProjectTask } from "../../../../../../services/tasks";
+import { SESSION_EXPIRED_MESSAGE } from "../../../../../../services/session";
 
 // version changes on every load, so the form is remounted with the latest data.
 type State =
@@ -28,7 +29,7 @@ function toErrorMessage(err: unknown) {
   if (!(err instanceof ApiError)) return "No pudimos guardar los cambios. Probá de nuevo.";
   const errorCode = err.problem?.errorCode;
   if (errorCode && ERROR_MESSAGES[errorCode]) return ERROR_MESSAGES[errorCode];
-  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
+  if (err.status === 401) return SESSION_EXPIRED_MESSAGE;
   if (err.status === 400) return ERROR_MESSAGES.invalid_data;
   return "No pudimos guardar los cambios. Probá de nuevo.";
 }

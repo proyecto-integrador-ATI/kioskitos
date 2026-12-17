@@ -90,7 +90,7 @@ describe("DeleteStageButton", () => {
     [new ApiError(404, { status: 404, errorCode: "stage_not_found" }), "Esta etapa ya no existe."],
     [new ApiError(404, { status: 404, errorCode: "project_not_found" }), "El proyecto ya no existe."],
     [new ApiError(409, { status: 409, errorCode: "generic_stage" }), "Esta etapa no se puede eliminar."],
-    [new ApiError(401, { status: 401 }), "Tu sesión venció. Volvé a iniciar sesión."],
+    [new ApiError(401, { status: 401 }), "Tu sesión venció. Ingresá de nuevo para seguir."],
     [new ApiError(500, { status: 500 }), "No pudimos eliminar la etapa. Probá de nuevo."],
     [new TypeError("Failed to fetch"), "No pudimos eliminar la etapa. Probá de nuevo."],
   ])("keeps the dialog open with a message when the delete fails (%#)", async (error, message) => {

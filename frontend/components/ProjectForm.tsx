@@ -21,6 +21,7 @@ import { DateInput, Field, Select, TextArea, TextInput } from "./Field";
 import { StageDraftRow } from "./StageDraftRow";
 import { StageModal } from "./StageModal";
 import { TagSelector } from "./TagSelector";
+import { SESSION_EXPIRED_MESSAGE } from "../services/session";
 
 const optionalText = (max: number, label: string) =>
   z
@@ -117,7 +118,7 @@ function toErrorMessage(err: unknown, failureMessage: string) {
   if (!(err instanceof ApiError)) return failureMessage;
   const errorCode = err.problem?.errorCode;
   if (errorCode && ERROR_MESSAGES[errorCode]) return ERROR_MESSAGES[errorCode];
-  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
+  if (err.status === 401) return SESSION_EXPIRED_MESSAGE;
   if (err.status === 400) return ERROR_MESSAGES.invalid_data;
   return failureMessage;
 }

@@ -5,6 +5,7 @@ import { SYNC_ERROR_MESSAGES, syncEvent, type CalendarEvent } from "../services/
 import { ApiError } from "../services/apiError";
 import { Button, ButtonLink } from "./Button";
 import { Alert } from "./Feedback";
+import { SESSION_EXPIRED_MESSAGE } from "../services/session";
 
 /** Small pill: "En Google Calendar" or "Pendiente de sincronizar". */
 export function EventSyncBadge({ status }: { status: CalendarEvent["syncStatus"] }) {
@@ -40,7 +41,7 @@ export function EventSyncPanel({ event, onSynced }: EventSyncPanelProps) {
     } catch (e) {
       setError(
         e instanceof ApiError && e.status === 401
-          ? "Tu sesión venció. Volvé a iniciar sesión."
+          ? SESSION_EXPIRED_MESSAGE
           : "No pudimos reintentar la sincronización. Probá de nuevo.",
       );
     } finally {

@@ -30,6 +30,7 @@ import {
   type Stage,
   type StageInput,
 } from "../../../services/projects";
+import { SESSION_EXPIRED_MESSAGE } from "../../../services/session";
 
 type State =
   | { kind: "loading" }
@@ -52,7 +53,7 @@ function addStageErrorMessage(err: unknown) {
   if (!(err instanceof ApiError)) return ADD_STAGE_GENERIC_ERROR;
   const errorCode = err.problem?.errorCode;
   if (errorCode && ADD_STAGE_ERRORS[errorCode]) return ADD_STAGE_ERRORS[errorCode];
-  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
+  if (err.status === 401) return SESSION_EXPIRED_MESSAGE;
   if (err.status === 400) return ADD_STAGE_ERRORS.invalid_data;
   return ADD_STAGE_GENERIC_ERROR;
 }

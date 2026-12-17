@@ -7,6 +7,7 @@ import { setNotice } from "../services/notice";
 import { deleteStage, type Stage } from "../services/projects";
 import { Button } from "./Button";
 import { ConfirmDeleteModal } from "./Modal";
+import { SESSION_EXPIRED_MESSAGE } from "../services/session";
 
 type Props = { projectId: string; stage: Pick<Stage, "id" | "name" | "taskCount"> };
 
@@ -22,7 +23,7 @@ function errorMessage(err: unknown) {
   if (!(err instanceof ApiError)) return DELETE_STAGE_GENERIC_ERROR;
   const errorCode = err.problem?.errorCode;
   if (errorCode && DELETE_STAGE_ERRORS[errorCode]) return DELETE_STAGE_ERRORS[errorCode];
-  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
+  if (err.status === 401) return SESSION_EXPIRED_MESSAGE;
   return DELETE_STAGE_GENERIC_ERROR;
 }
 

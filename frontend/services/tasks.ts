@@ -2,6 +2,7 @@ import { apiFetch } from "./api";
 import { ApiError } from "./apiError";
 import { getToken } from "./auth";
 import type { ProjectStatus, Tag } from "./projects";
+import { SESSION_EXPIRED_MESSAGE } from "./session";
 
 export type TaskPriority = "Low" | "Medium" | "High";
 
@@ -83,7 +84,7 @@ export function createTaskErrorMessage(err: unknown): string {
   if (!(err instanceof ApiError)) return fallback;
   const errorCode = err.problem?.errorCode;
   if (errorCode && CREATE_ERROR_MESSAGES[errorCode]) return CREATE_ERROR_MESSAGES[errorCode];
-  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
+  if (err.status === 401) return SESSION_EXPIRED_MESSAGE;
   if (err.status === 400) return CREATE_ERROR_MESSAGES.invalid_data;
   return fallback;
 }
