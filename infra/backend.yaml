@@ -1,0 +1,212 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Kioskitos backend: the .NET API in a Docker container on Elastic Beanstalk, behind an
+  Application Load Balancer. Requires the database stack (database.yaml) and the
+  kioskitos/backend secret in Secrets Manager.
+
+Parameters:
+  DatabaseStackName:
+    Type: String
+    Default: kioskitos-db
+    Description: Name of the stack created from database.yaml.
+  ApplicationName:
+    Type: String
+    Default: kioskitos
+  EnvironmentName:
+    Type: String
+    Default: kioskitos-api
+    AllowedPattern: "[a-zA-Z0-9][a-zA-Z0-9-]{2,38}"
+  SolutionStackName:
+    Type: String
+    Default: 64bit Amazon Linux 2023 v4.14.4 running Docker
+    Description: >
+      Exact Beanstalk platform name. It changes with every platform release: check the
+      latest Docker on Amazon Linux 2023 version before deploying.
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues: [t3.micro, t3.small]
+  SourceBucket:
+    Type: String
+    Default: ""
+    Description: >
+      Optional. S3 bucket with the zip from scripts/package-backend.sh. Empty = Beanstalk
+      starts with its sample app and the code is uploaded later from the console.
+  SourceKey:
+    Type: String
+    Default: ""
+    Description: Optional. Key of the zip inside SourceBucket.
+  CertificateArn:
+    Type: String
+    Default: ""
+    Description: >
+      Optional. ACM certificate for the API domain. Empty = HTTP only; set it once the
+      domain is bought and the certificate is issued to turn on the HTTPS listener.
+  FrontendUrl:
+    Type: String
+    Default: http://localhost:3000
+    Description: Frontend origins allowed by CORS (the Amplify URL), separated by commas.
+  GoogleClientId:
+    Type: String
+    Description: OAuth client id from Google Cloud Console (not a secret).
+  JwtIssuer:
+    Type: String
+    Default: kioskitos-api
+  JwtAudience:
+    Type: String
+    Default: kioskitos-frontend
+  AppSecretName:
+    Type: String
+    Default: kioskitos/backend
+    Description: >
+      Secrets Manager secret created by hand in the console, with the keys Jwt__Key
+      (at least 32 characters) and Google__ClientSecret.
+
+Conditions:
+  HasSource: !And
+    - !Not [!Equals [!Ref SourceBucket, ""]]
+    - !Not [!Equals [!Ref SourceKey, ""]]
+  HasCertificate: !Not [!Equals [!Ref CertificateArn, ""]]
+
+Resources:
+  Application:
+    Type: AWS::ElasticBeanstalk::Application
+    Properties:
+      ApplicationName: !Ref ApplicationName
+      Description: Kioskitos API
+
+  ApplicationVersion:
+    Type: AWS::ElasticBeanstalk::ApplicationVersion
+    Condition: HasSource
+    Properties:
+      ApplicationName: !Ref Application
+      Description: Initial version deployed by CloudFormation
+      SourceBundle:
+        S3Bucket: !Ref SourceBucket
+        S3Key: !Ref SourceKey
+
+  Environment:
+    Type: AWS::ElasticBeanstalk::Environment
+    Properties:
+      ApplicationName: !Ref Application
+      EnvironmentName: !Ref EnvironmentName
+      SolutionStackName: !Ref SolutionStackName
+      VersionLabel: !If [HasSource, !Ref ApplicationVersion, !Ref AWS::NoValue]
+      OptionSettings:
+        # AWS Academy does not allow creating IAM roles, so Beanstalk uses the lab ones.
+        - Namespace: aws:elasticbeanstalk:environment
+          OptionName: EnvironmentType
+          Value: LoadBalanced
+        - Namespace: aws:elasticbeanstalk:environment
+          OptionName: LoadBalancerType
+          Value: application
+        - Namespace: aws:elasticbeanstalk:environment
+          OptionName: ServiceRole
+          Value: LabRole
+        - Namespace: aws:autoscaling:launchconfiguration
+          OptionName: IamInstanceProfile
+          Value: LabInstanceProfile
+        - Namespace: aws:autoscaling:launchconfiguration
+          OptionName: InstanceType
+          Value: !Ref InstanceType
+        # The only security group the database accepts connections from.
+        - Namespace: aws:autoscaling:launchconfiguration
+          OptionName: SecurityGroups
+          Value:
+            Fn::ImportValue: !Sub "${DatabaseStackName}-AppSecurityGroupId"
+        # The image is built on the instance, and the .NET SDK image needs room.
+        - Namespace: aws:autoscaling:launchconfiguration
+          OptionName: RootVolumeType
+          Value: gp3
+        - Namespace: aws:autoscaling:launchconfiguration
+          OptionName: RootVolumeSize
+          Value: "20"
+        # One instance is enough for the course; set both to 0 to stop spending credits.
+        - Namespace: aws:autoscaling:asg
+          OptionName: MinSize
+          Value: "1"
+        - Namespace: aws:autoscaling:asg
+          OptionName: MaxSize
+          Value: "1"
+        - Namespace: aws:elasticbeanstalk:command
+          OptionName: DeploymentPolicy
+          Value: AllAtOnce
+        - Namespace: aws:elasticbeanstalk:managedactions
+          OptionName: ManagedActionsEnabled
+          Value: "false"
+        - Namespace: aws:elasticbeanstalk:healthreporting:system
+          OptionName: SystemType
+          Value: enhanced
+        # HealthController answers here without a token and without touching the database.
+        - Namespace: aws:elasticbeanstalk:environment:process:default
+          OptionName: HealthCheckPath
+          Value: /api/health
+        - Namespace: aws:elasticbeanstalk:environment:process:default
+          OptionName: MatcherHTTPCode
+          Value: "200"
+        - !If
+          - HasCertificate
+          - Namespace: aws:elbv2:listener:443
+            OptionName: Protocol
+            Value: HTTPS
+          - !Ref AWS::NoValue
+        - !If
+          - HasCertificate
+          - Namespace: aws:elbv2:listener:443
+            OptionName: SSLCertificateArns
+            Value: !Ref CertificateArn
+          - !Ref AWS::NoValue
+        - !If
+          - HasCertificate
+          - Namespace: aws:elbv2:listener:443
+            OptionName: SSLPolicy
+            Value: ELBSecurityPolicy-TLS13-1-2-2021-06
+          - !Ref AWS::NoValue
+        # Environment variables read by the API. Secrets are resolved by CloudFormation when
+        # the stack is created or updated, so they never live in this file.
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: ASPNETCORE_ENVIRONMENT
+          Value: Production
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: Database__MigrateOnStartup
+          Value: "true"
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: ConnectionStrings__Default
+          Value: !Sub
+            - "Host=${Host};Port=${Port};Database=${Database};Username={{resolve:secretsmanager:${Secret}:SecretString:username}};Password={{resolve:secretsmanager:${Secret}:SecretString:password}};SSL Mode=Require"
+            - Host:
+                Fn::ImportValue: !Sub "${DatabaseStackName}-DBEndpoint"
+              Port:
+                Fn::ImportValue: !Sub "${DatabaseStackName}-DBPort"
+              Database:
+                Fn::ImportValue: !Sub "${DatabaseStackName}-DBName"
+              Secret:
+                Fn::ImportValue: !Sub "${DatabaseStackName}-DBSecretArn"
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: Jwt__Key
+          Value: !Sub "{{resolve:secretsmanager:${AppSecretName}:SecretString:Jwt__Key}}"
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: Jwt__Issuer
+          Value: !Ref JwtIssuer
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: Jwt__Audience
+          Value: !Ref JwtAudience
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: Google__ClientId
+          Value: !Ref GoogleClientId
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: Google__ClientSecret
+          Value: !Sub "{{resolve:secretsmanager:${AppSecretName}:SecretString:Google__ClientSecret}}"
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: FrontendUrl
+          Value: !Ref FrontendUrl
+
+Outputs:
+  LoadBalancerUrl:
+    Description: Load balancer address. The API domain's DNS record (CNAME) points here.
+    Value: !GetAtt Environment.EndpointURL
+  HttpApiUrl:
+    Description: >
+      API over plain HTTP, for checking /api/health. With a certificate, NEXT_PUBLIC_API_URL
+      uses https:// and the API domain instead.
+    Value: !Sub "http://${Environment.EndpointURL}"
