@@ -209,4 +209,146 @@ public sealed class ProjectTaskTests
 
         Assert.Equal(updatedAt, task.UpdatedAt);
     }
+
+    private static readonly DateTime BlockStart = new(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
+
+    private static TimeSlot Hours(int fromHour, int hours) =>
+        new(BlockStart.AddHours(fromHour), BlockStart.AddHours(fromHour + hours), false);
+
+    [Fact]
+    public void PlanSlot_AddsBlockLinkedToTheTask()
+    {
+        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
+        var createdAt = task.CreatedAt;
+
+        var planning = task.Plan(Hours(0, 2));
+
+        Assert.Equal(task.Id, planning.TaskId);
+        Assert.Equal(Hours(0, 2), planning.Slot);
+        Assert.Equal(planning.CreatedAt, planning.UpdatedAt);
+        Assert.Same(planning, Assert.Single(task.Plannings));
+        Assert.True(task.UpdatedAt >= createdAt);
+    }
+
+    [Fact]
+    public void PlanSlot_Twice_KeepsBothBlocks()
+    {
+        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
+
+        var first = task.Plan(Hours(0, 2));
+        var second = task.Plan(new TimeSlot(BlockStart.Date.AddDays(2), BlockStart.Date.AddDays(3), true));
+
+        Assert.Equal(2, task.Plannings.Count);
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Contains(first, task.Plannings);
+        Assert.Contains(second, task.Plannings);
+    }
+
+    [Fact]
+    public void PlanSlot_DoesNotChangeStatusNorDueDate()
+    {
+        var dueDate = new DateOnly(2027, 1, 10);
+        var task = new ProjectTask(StageId, "Wireframes", null, null, dueDate, false, null, ProjectStatus.InProgress);
+
+        task.Plan(Hours(0, 2));
+
+        Assert.Equal(ProjectStatus.InProgress, task.Status);
+        Assert.Equal(dueDate, task.DueDate);
+    }
+
+    [Fact]
+    public void PlanSlot_WithoutSlot_Throws()
+    {
+        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
+
+        Assert.Throws<ArgumentNullException>(() => task.Plan(null!));
+        Assert.Empty(task.Plannings);
+    }
+
+    [Fact]
+    public void FindPlanning_ReturnsTheBlockOrNull()
+    {
+        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
+        var planning = task.Plan(Hours(0, 2));
+
+        Assert.Same(planning, task.FindPlanning(planning.Id));
+        Assert.Null(task.FindPlanning(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void Reschedule_MovesOnlyThatBlock()
+    {
+        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
+        var moved = task.Plan(Hours(0, 2));
+        var kept = task.Plan(Hours(24, 1));
+
+        task.Reschedule(moved.Id, Hours(48, 3));
+
+        Assert.Equal(Hours(48, 3), moved.Slot);
+        Assert.Equal(Hours(24, 1), kept.Slot);
+        Assert.Equal(2, task.Plannings.Count);
+        Assert.True(moved.UpdatedAt >= moved.CreatedAt);
+    }
+
+    [Fact]
+    public void Reschedule_UnknownBlock_Throws()
+    {
+        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
+        task.Plan(Hours(0, 2));
+
+        Assert.Throws<InvalidOperationException>(() => task.Reschedule(Guid.NewGuid(), Hours(24, 1)));
+    }
+
+    [Fact]
+    public void RemovePlanning_RemovesOnlyThatBlock()
+    {
+        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
+        var removed = task.Plan(Hours(0, 2));
+        var kept = task.Plan(Hours(24, 1));
+
+        task.RemovePlanning(removed.Id);
+
+        Assert.Same(kept, Assert.Single(task.Plannings));
+    }
+
+    [Fact]
+    public void RemovePlanning_UnknownBlock_Throws()
+    {
+        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
+
+        Assert.Throws<InvalidOperationException>(() => task.RemovePlanning(Guid.NewGuid()));
+    }
+
+    [Theory]
+    [InlineData(-3, true)]  // both blocks end after
+    [InlineData(1, true)]   // the first block is over, the second ends after
+    [InlineData(2, false)]  // the second ends exactly then: nothing left from that moment
+    [InlineData(5, false)]  // every block is in the past
+    public void HasPlanningFrom_LooksAtTheEndOfTheBlocks(int sinceHours, bool expected)
+    {
+        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
+        task.Plan(Hours(-4, 2)); // ends at -2
+        task.Plan(Hours(0, 2));  // ends at +2
+
+        var since = BlockStart.AddHours(sinceHours);
+
+        Assert.Equal(expected, task.HasPlanningFrom(since));
+    }
+
+    [Fact]
+    public void HasPlanningFrom_WithoutBlocks_IsFalse()
+    {
+        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
+
+        Assert.False(task.HasPlanningFrom(BlockStart));
+    }
+
+    [Fact]
+    public void HasPlanningFrom_WithNonUtcDate_Throws()
+    {
+        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
+
+        Assert.Throws<ArgumentException>(() =>
+            task.HasPlanningFrom(DateTime.SpecifyKind(BlockStart, DateTimeKind.Local)));
+    }
 }

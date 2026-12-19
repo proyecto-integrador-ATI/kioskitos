@@ -11,6 +11,7 @@ public sealed class ProjectTask
     public const decimal MaxHours = 9999.99m;
 
     private readonly List<ProjectTaskTag> _tags = [];
+    private readonly List<TaskPlanning> _plannings = [];
 
     public Guid Id { get; private set; }
     public Guid StageId { get; private set; }
@@ -39,6 +40,9 @@ public sealed class ProjectTask
     public bool IsPlanned => PlannedStart is not null;
 
     public IReadOnlyCollection<ProjectTaskTag> Tags => _tags.AsReadOnly();
+
+    /// <summary>The blocks of time the task is planned in, in no particular order.</summary>
+    public IReadOnlyCollection<TaskPlanning> Plannings => _plannings.AsReadOnly();
 
     private ProjectTask() { } // EF Core
 
@@ -172,6 +176,54 @@ public sealed class ProjectTask
     }
 
     /// <summary>
+    /// Adds a block of time to work on the task. Earlier blocks are kept: a task can be planned
+    /// several times. The status and due date are not touched.
+    /// </summary>
+    public TaskPlanning Plan(TimeSlot slot)
+    {
+        var planning = new TaskPlanning(Id, slot);
+        _plannings.Add(planning);
+        Touch();
+
+        return planning;
+    }
+
+    /// <summary>The block with this id, or null if the task has none.</summary>
+    public TaskPlanning? FindPlanning(Guid planningId) =>
+        _plannings.FirstOrDefault(p => p.Id == planningId);
+
+    /// <summary>
+    /// Moves one block to a new slot. The caller must check that the block exists, with
+    /// <see cref="FindPlanning"/>: an unknown id is a bug, not an expected failure.
+    /// </summary>
+    public void Reschedule(Guid planningId, TimeSlot slot)
+    {
+        GetPlanning(planningId).Reschedule(slot);
+        Touch();
+    }
+
+    /// <summary>Removes one block. Same rule as <see cref="Reschedule"/> for an unknown id.</summary>
+    public void RemovePlanning(Guid planningId)
+    {
+        _plannings.Remove(GetPlanning(planningId));
+        Touch();
+    }
+
+    /// <summary>
+    /// Whether some block ends after <paramref name="since"/>. With the start of the user's day it
+    /// tells a task still waiting to be worked on from one whose blocks are all in the past.
+    /// </summary>
+    public bool HasPlanningFrom(DateTime since)
+    {
+        if (since.Kind != DateTimeKind.Utc)
+        {
+            throw new ArgumentException("The date must be in UTC.", nameof(since));
+        }
+
+        return _plannings.Any(p => p.Slot.EndsAt > since);
+    }
+
+    /// <summary>
     /// Leaves the task with exactly these tags: keeps the ones it already had, adds the new ones and
     /// drops the rest. Same rule as <see cref="AddTag"/>: only tags of the project's owner.
     /// </summary>
@@ -207,6 +259,10 @@ public sealed class ProjectTask
     }
 
     private void Touch() => UpdatedAt = DateTime.UtcNow;
+
+    private TaskPlanning GetPlanning(Guid planningId) =>
+        FindPlanning(planningId)
+        ?? throw new InvalidOperationException($"The task has no planning {planningId}.");
 
     private static void EnsureValidStatus(ProjectStatus status)
     {

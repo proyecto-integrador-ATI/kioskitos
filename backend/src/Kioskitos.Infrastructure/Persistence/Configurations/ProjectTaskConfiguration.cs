@@ -48,5 +48,9 @@ public sealed class ProjectTaskConfiguration : IEntityTypeConfiguration<ProjectT
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.Navigation(t => t.Tags).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // Not persisted yet: the task_plannings table and its migration replace PlannedStart and
+        // PlannedEnd in the next step. Without this, EF would map TaskPlanning by convention.
+        builder.Ignore(t => t.Plannings);
     }
 }
