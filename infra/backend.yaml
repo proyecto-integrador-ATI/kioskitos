@@ -9,6 +9,14 @@ Parameters:
     Type: String
     Default: kioskitos-db
     Description: Name of the stack created from database.yaml.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: The same VPC used for database.yaml (the account's default VPC).
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: >
+      At least two public subnets of that VPC, in different availability zones that offer
+      the chosen instance type.
   ApplicationName:
     Type: String
     Default: kioskitos
@@ -109,6 +117,20 @@ Resources:
         - Namespace: aws:autoscaling:launchconfiguration
           OptionName: InstanceType
           Value: !Ref InstanceType
+        # Without an explicit VPC, Beanstalk rejects the security group id below as nonexistent.
+        - Namespace: aws:ec2:vpc
+          OptionName: VPCId
+          Value: !Ref VpcId
+        - Namespace: aws:ec2:vpc
+          OptionName: Subnets
+          Value: !Join [",", !Ref SubnetIds]
+        - Namespace: aws:ec2:vpc
+          OptionName: ELBSubnets
+          Value: !Join [",", !Ref SubnetIds]
+        # The default VPC has no NAT gateway: instances need a public IP to reach the internet.
+        - Namespace: aws:ec2:vpc
+          OptionName: AssociatePublicIpAddress
+          Value: "true"
         # The only security group the database accepts connections from.
         - Namespace: aws:autoscaling:launchconfiguration
           OptionName: SecurityGroups

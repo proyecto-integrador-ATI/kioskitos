@@ -22,12 +22,17 @@ The project is organized as a monorepo:
 - `/backend`: REST API built with .NET and C#.
 - PostgreSQL: relational database.
 
+The production environment runs on AWS. See [infra/README.md](./infra/README.md) for its
+architecture and deployment steps.
+
 ## Structure
 
 ```text
 kioskitos/
 ├── frontend/
-└── backend/
+├── backend/
+├── infra/      # CloudFormation templates and deployment guide
+└── scripts/
 ```
 
 ## Workflow
