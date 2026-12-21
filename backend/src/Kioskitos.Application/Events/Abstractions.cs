@@ -7,6 +7,9 @@ public interface ICalendarEventRepository
     /// <summary>Adds a new event. It is persisted by the next SaveChanges of the unit of work.</summary>
     Task AddAsync(CalendarEvent calendarEvent, CancellationToken ct);
 
+    /// <summary>Marks the event for deletion. It is deleted by the next SaveChanges of the unit of work.</summary>
+    void Remove(CalendarEvent calendarEvent);
+
     /// <summary>Returns the event only if it belongs to the user.</summary>
     Task<CalendarEvent?> GetByIdAsync(Guid userId, Guid eventId, CancellationToken ct);
 

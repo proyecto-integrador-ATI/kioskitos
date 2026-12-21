@@ -56,6 +56,7 @@ builder.Services.AddScoped<CreateEventService>();
 builder.Services.AddScoped<UpdateEventService>();
 builder.Services.AddScoped<SyncEventService>();
 builder.Services.AddScoped<EventQueryService>();
+builder.Services.AddScoped<DeleteEventService>();
 
 builder.Services
     .AddOptions<JwtOptions>()

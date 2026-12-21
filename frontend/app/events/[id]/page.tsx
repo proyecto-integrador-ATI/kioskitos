@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { AppShell } from "../../../components/AppShell";
 import { Button } from "../../../components/Button";
+import { DeleteEventButton } from "../../../components/DeleteEventButton";
 import { EditEventModal } from "../../../components/EditEventModal";
 import { EventSyncPanel } from "../../../components/EventSyncStatus";
 import { LoadError, Loading, Notice } from "../../../components/Feedback";
@@ -100,6 +101,13 @@ function EventDetail() {
             <Button variant="secondary" onClick={() => setEditing(true)}>
               Editar evento
             </Button>
+            <DeleteEventButton
+              eventId={event.id}
+              eventTitle={event.title}
+              inGoogle={event.googleEventId !== null}
+              // replace: going back must not reopen the deleted event.
+              onDeleted={() => router.replace("/planning")}
+            />
             <ScheduleEventButton />
           </>
         }

@@ -16,7 +16,7 @@ using GoogleEventDateTime = Google.Apis.Calendar.v3.Data.EventDateTime;
 namespace Kioskitos.Infrastructure.GoogleCalendar;
 
 public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options)
-    : IGoogleCalendarGateway, IGoogleCalendarEventGateway
+    : IGoogleCalendarGateway, IGoogleCalendarEventGateway, IGoogleCalendarEventDeleter
 {
     // With Google Identity Services in popup mode, the redirect_uri for the exchange is "postmessage".
     private const string PopupRedirectUri = "postmessage";
@@ -117,6 +117,30 @@ public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options)
                 GoogleCalendarCheckStatus.CalendarNotFound => GoogleEventUpdateStatus.NotFound,
                 GoogleCalendarCheckStatus.AuthorizationRevoked => GoogleEventUpdateStatus.AuthorizationRevoked,
                 _ => GoogleEventUpdateStatus.Unavailable
+            };
+        }
+    }
+
+    public async Task<GoogleEventDeleteStatus> DeleteEventAsync(
+        string refreshToken, string calendarId, string eventId, CancellationToken ct)
+    {
+        try
+        {
+            using var flow = CreateFlow();
+            using var calendarService = CreateCalendarService(flow, refreshToken);
+
+            await calendarService.Events.Delete(calendarId, eventId).ExecuteAsync(ct);
+
+            return GoogleEventDeleteStatus.Deleted;
+        }
+        catch (Exception ex) when (ClassifyFailure(ex, ct) is { } failure)
+        {
+            return failure switch
+            {
+                // Already gone in Google (the event or its whole calendar): nothing is left to delete.
+                GoogleCalendarCheckStatus.CalendarNotFound => GoogleEventDeleteStatus.Deleted,
+                GoogleCalendarCheckStatus.AuthorizationRevoked => GoogleEventDeleteStatus.AuthorizationRevoked,
+                _ => GoogleEventDeleteStatus.Unavailable
             };
         }
     }

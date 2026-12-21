@@ -9,6 +9,9 @@ public sealed class CalendarEventRepository(AppDbContext db) : ICalendarEventRep
     public async Task AddAsync(CalendarEvent calendarEvent, CancellationToken ct) =>
         await db.Events.AddAsync(calendarEvent, ct);
 
+    public void Remove(CalendarEvent calendarEvent) =>
+        db.Events.Remove(calendarEvent);
+
     public Task<CalendarEvent?> GetByIdAsync(Guid userId, Guid eventId, CancellationToken ct) =>
         db.Events.AsNoTracking().FirstOrDefaultAsync(e => e.Id == eventId && e.UserId == userId, ct);
 
