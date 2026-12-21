@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import { Controller, useForm, useWatch, type RegisterOptions } from "react-hook-form";
 import { z } from "zod";
@@ -9,11 +10,14 @@ import { addDays, daysBetween, todayIso } from "../services/dates";
 import {
   EVENT_DESCRIPTION_MAX_LENGTH,
   EVENT_TITLE_MAX_LENGTH,
+  fromEventDates,
   LINK_TYPE_LABELS,
   toEventDates,
+  type CalendarEvent,
   type CreateEventInput,
   type EventLinkType,
 } from "../services/events";
+import { getGoogleCalendarStatus, type GoogleCalendarStatus } from "../services/googleCalendar";
 import { getProject, listProjects } from "../services/projects";
 import { listProjectTasks } from "../services/tasks";
 import { Button } from "./Button";
@@ -89,13 +93,20 @@ export type EventFormLink = { type: EventLinkType; id: string; projectId?: strin
 
 type Option = { id: string; name: string };
 
+/** What the form submits, for creating and for editing. */
+export type EventFormInput = CreateEventInput;
+
 type EventFormProps = {
   initialLink?: EventFormLink;
   /** Date to start from, e.g. the due date of the linked entity ("YYYY-MM-DD"). */
   suggestedDate?: string;
+  /** Event to edit: fills the form with its data. */
+  event?: CalendarEvent;
+  submitLabel?: string;
+  submittingLabel?: string;
   onCancel: () => void;
   /** Saves the event. Returns an error message to show, or null when it worked. */
-  onSubmit: (input: CreateEventInput) => Promise<string | null>;
+  onSubmit: (input: EventFormInput) => Promise<string | null>;
 };
 
 function blankValues(initialLink?: EventFormLink, suggestedDate?: string): FormInput {
@@ -114,7 +125,19 @@ function blankValues(initialLink?: EventFormLink, suggestedDate?: string): FormI
   };
 }
 
-function toInput(data: FormOutput): CreateEventInput {
+function eventValues(event: CalendarEvent): FormInput {
+  const link = event.link;
+  return {
+    title: event.title,
+    ...fromEventDates(event),
+    description: event.description ?? "",
+    linkType: link?.type ?? "",
+    linkProjectId: link && needsProject(link.type) ? (link.projectId ?? "") : "",
+    linkId: link?.id ?? "",
+  };
+}
+
+function toInput(data: FormOutput): EventFormInput {
   return {
     title: data.title,
     description: data.description || undefined,
@@ -166,11 +189,55 @@ function useLinkOptions(linkType: FormInput["linkType"], projectId: string) {
   return { projects, entityOptions, error };
 }
 
+/** Google Calendar connection status, or null while loading or if it could not be checked. */
+function useCalendarStatus() {
+  const [status, setStatus] = useState<GoogleCalendarStatus | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    // Without a status the form shows no warning: the result of creating the event still says it.
+    getGoogleCalendarStatus()
+      .then((r) => current && setStatus(r.status))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  return status;
+}
+
+/** Warns before saving that the event will stay pending because Google Calendar is not usable. */
+function PendingSyncWarning({ status }: { status: Exclude<GoogleCalendarStatus, "Connected"> }) {
+  const reconnect = status === "NeedsReconnect";
+  return (
+    <div role="status" className="flex flex-col gap-1 rounded-md border border-line bg-selected px-3 py-2 text-small text-green">
+      <p>
+        {reconnect
+          ? "Tu conexión con Google Calendar dejó de funcionar."
+          : "Todavía no conectaste Google Calendar."}{" "}
+        El evento se va a guardar en Kioskitos, pero va a quedar pendiente de sincronizar.
+      </p>
+      <Link href="/profile" className="w-fit underline">
+        {reconnect ? "Volver a conectar Google Calendar" : "Conectar Google Calendar"}
+      </Link>
+    </div>
+  );
+}
+
 /**
- * Fields of the event modal ("Nuevo evento" and "Agendar evento"), with the link selector
- * (type + entity). The ids are prefixed because the modal opens over pages with their own forms.
+ * Fields of the event modals ("Nuevo evento", "Agendar evento" and "Editar evento"), with the link
+ * selector (type + entity). The ids are prefixed because the modal opens over pages with their own forms.
  */
-export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: EventFormProps) {
+export function EventForm({
+  initialLink,
+  suggestedDate,
+  event,
+  submitLabel = "Crear evento",
+  submittingLabel = "Creando…",
+  onCancel,
+  onSubmit,
+}: EventFormProps) {
   const prefix = useId();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
@@ -182,13 +249,14 @@ export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: Ev
     formState: { errors, isSubmitting },
   } = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(eventSchema),
-    defaultValues: blankValues(initialLink, suggestedDate),
+    defaultValues: event ? eventValues(event) : blankValues(initialLink, suggestedDate),
   });
 
   const isAllDay = useWatch({ control, name: "isAllDay" });
   const linkType = useWatch({ control, name: "linkType" });
   const linkProjectId = useWatch({ control, name: "linkProjectId" });
   const { projects, entityOptions, error: listError } = useLinkOptions(linkType, linkProjectId);
+  const calendarStatus = useCalendarStatus();
 
   async function submit(data: FormOutput) {
     setSubmitError(null);
@@ -321,6 +389,8 @@ export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: Ev
         {listError && <Alert>{listError}</Alert>}
       </fieldset>
 
+      {calendarStatus && calendarStatus !== "Connected" && <PendingSyncWarning status={calendarStatus} />}
+
       {submitError && <Alert>{submitError}</Alert>}
 
       <ModalActions>
@@ -328,7 +398,7 @@ export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: Ev
           Cancelar
         </Button>
         <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? "Creando…" : "Crear evento"}
+          {isSubmitting ? submittingLabel : submitLabel}
         </Button>
       </ModalActions>
     </form>

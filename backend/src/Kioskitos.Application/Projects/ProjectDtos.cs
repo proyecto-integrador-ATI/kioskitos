@@ -16,7 +16,8 @@ public sealed record ProjectDto(
     DateTime? UpdatedAt,
     DateOnly? DueDate,
     IReadOnlyList<TagDto> Tags,
-    IReadOnlyList<StageDto> Stages);
+    IReadOnlyList<StageDto> Stages,
+    int Version);
 
 /// <summary>Named stage of a project. The generic stage is never exposed.</summary>
 public sealed record StageDto(
@@ -72,7 +73,8 @@ internal static class ProjectMappings
             .Where(s => !s.IsGeneric)
             .OrderBy(s => s.Position)
             .Select(s => s.ToDto(taskCounts.GetValueOrDefault(s.Id)))
-            .ToList());
+            .ToList(),
+        project.Version);
 
     /// <summary>Maps a named stage. Its StageName navigation must be loaded.</summary>
     public static StageDto ToDto(this Stage stage, int taskCount) => new(

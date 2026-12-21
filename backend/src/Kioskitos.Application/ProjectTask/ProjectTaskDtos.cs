@@ -11,6 +11,7 @@ public sealed record ProjectTaskDto(
     string Name,
     string? Description,
     ProjectStatus Status,
+    TaskPriority Priority,
     decimal? EstimatedHours,
     decimal LoggedHours,
     DateTime CreatedAt,
@@ -26,6 +27,7 @@ public sealed record ProjectTaskSummaryDto(
     Guid? StageId,
     string Name,
     ProjectStatus Status,
+    TaskPriority Priority,
     decimal? EstimatedHours,
     decimal LoggedHours,
     DateTime CreatedAt,
@@ -40,6 +42,7 @@ internal static class ProjectTaskMappings
         stage.IsGeneric ? null : stage.Id,
         task.Name,
         task.Status,
+        task.Priority,
         task.EstimatedHours,
         task.LoggedHours,
         task.CreatedAt,
@@ -54,6 +57,7 @@ internal static class ProjectTaskMappings
         task.Name,
         task.Description,
         task.Status,
+        task.Priority,
         task.EstimatedHours,
         task.LoggedHours,
         task.CreatedAt,
@@ -68,3 +72,20 @@ internal static class ProjectTaskMappings
         .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
         .ToList();
 }
+/// <summary>
+/// A task of any of the user's projects, with the names needed to show it outside its project.
+/// StageId and StageName are null for the generic stage. The planned slot is in UTC.
+/// </summary>
+public sealed record UserTaskDto(
+    Guid Id,
+    string Name,
+    Guid ProjectId,
+    string ProjectName,
+    string ClientName,
+    Guid? StageId,
+    string? StageName,
+    ProjectStatus Status,
+    TaskPriority Priority,
+    DateOnly? DueDate,
+    DateTime? PlannedStart,
+    DateTime? PlannedEnd);

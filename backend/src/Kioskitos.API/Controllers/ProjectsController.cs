@@ -222,10 +222,28 @@ public sealed class ProjectsController(
             request.Scope,
             request.Status!.Value,
             request.DueDate,
-            request.Tags ?? []);
+            request.Tags ?? [],
+            request.Version!.Value);
 
         var result = await updateService.UpdateAsync(userId, id, command, ct);
+        return UpdateResponse(result);
+    }
 
+    [HttpPatch("{id:guid}/status")]
+    public async Task<ActionResult<ProjectDto>> ChangeStatus(
+        Guid id, ChangeProjectStatusRequest request, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await updateService.ChangeStatusAsync(userId, id, request.Status!.Value, ct);
+        return UpdateResponse(result);
+    }
+
+    private ActionResult<ProjectDto> UpdateResponse(UpdateProjectResult result)
+    {
         if (result.Succeeded)
         {
             return Ok(result.Project);
@@ -233,6 +251,11 @@ public sealed class ProjectsController(
 
         return result.Error switch
         {
+            UpdateProjectError.ProjectChanged => Conflict(ProjectProblem(
+                StatusCodes.Status409Conflict,
+                UpdateProjectTitle,
+                "project_changed",
+                "The project was saved by someone else since it was read. Reload it and try again.")),
             UpdateProjectError.NotFound => NotFound(ProjectProblem(
                 StatusCodes.Status404NotFound,
                 UpdateProjectTitle,

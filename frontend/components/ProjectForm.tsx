@@ -110,6 +110,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   client_not_found: "El cliente no existe.",
   project_not_found: "El proyecto no existe.",
   invalid_data: "Revisá los datos del proyecto.",
+  project_changed: "El proyecto cambió mientras lo editabas. Recargá para ver los últimos datos.",
 };
 
 function toErrorMessage(err: unknown, failureMessage: string) {

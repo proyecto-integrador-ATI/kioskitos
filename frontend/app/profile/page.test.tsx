@@ -22,6 +22,11 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("../../services/api", () => ({
   apiFetch: (...args: unknown[]) => apiFetch(...args),
 }));
+// The Google Calendar card loads its own status; GoogleCalendarCard.test.tsx covers it.
+vi.mock("../../services/googleCalendar", () => ({
+  getGoogleCalendarStatus: () => Promise.resolve({ status: "NotConnected", calendarId: null }),
+  connectGoogleCalendar: vi.fn(),
+}));
 
 async function renderLoaded() {
   localStorage.setItem("kioskitos_token", "jwt");
@@ -237,7 +242,7 @@ describe("ProfilePage", () => {
   it("offers to connect Google Calendar", async () => {
     await renderLoaded();
 
-    expect(screen.getByRole("heading", { name: "Conectá Google Calendar" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Conectá Google Calendar" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Conectar Google Calendar" })).toBeInTheDocument();
   });
 });

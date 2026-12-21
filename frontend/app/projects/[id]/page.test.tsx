@@ -37,6 +37,7 @@ const PROJECT = {
     { id: "t2", name: "Web" },
   ],
   stages: [],
+  version: 2,
 };
 
 const stage = (overrides: Record<string, unknown>) => ({
@@ -65,6 +66,7 @@ const TASK = {
   status: "InProgress",
   estimatedHours: 4,
   loggedHours: 0,
+  priority: "Medium",
   createdAt: "2026-11-21T18:00:00Z",
   dueDate: null,
   hasDeliverable: false,
@@ -74,18 +76,25 @@ const TASK = {
 type Handlers = {
   post?: () => Promise<unknown>;
   put?: (body: Record<string, unknown>) => Promise<unknown>;
+  patch?: (url: string, body: Record<string, unknown>) => Promise<unknown>;
   tasks?: unknown[];
   events?: unknown[];
 };
 
 /**
  * Answers by URL: the project, its client, its tasks, a task detail and the stage names.
- * Every POST goes to `post` and every PUT to `put`.
+ * Every POST goes to `post`, every PUT to `put` and every PATCH to `patch`.
  */
-function mockApi(project: object, { post = () => new Promise(() => {}), put, tasks = [], events = [] }: Handlers = {}) {
+function mockApi(
+  project: object,
+  { post = () => new Promise(() => {}), put, patch, tasks = [], events = [] }: Handlers = {},
+) {
   apiFetch.mockImplementation((url: string, init?: RequestInit) => {
     if (init?.method === "POST") return post();
     if (init?.method === "PUT") return put ? put(JSON.parse(String(init.body))) : new Promise(() => {});
+    if (init?.method === "PATCH") {
+      return patch ? patch(url, JSON.parse(String(init.body))) : new Promise(() => {});
+    }
     if (url.startsWith("/api/events")) return Promise.resolve(events);
     if (url === "/api/stage-names") return Promise.resolve([{ id: "n1", name: "Diseño" }]);
     if (url === "/api/clients/c1") return Promise.resolve({ id: "c1", name: "Acme", contacts: [] });
@@ -161,7 +170,6 @@ describe("ProjectPage", () => {
           startsAt: "2026-12-22T00:00:00Z",
           endsAt: "2026-12-23T00:00:00Z",
           isAllDay: true,
-          isDone: false,
           link: { type: "Task", id: "t1", name: "Wireframes", projectId: "p1" },
           syncStatus: "Synced",
           syncError: null,
@@ -180,23 +188,32 @@ describe("ProjectPage", () => {
     expect(apiFetch).toHaveBeenCalledWith("/api/events?linkType=Project&linkId=p1", expect.anything());
   });
 
-  it("changes the project status from the badge", async () => {
-    const put = vi.fn((body: Record<string, unknown>) => Promise.resolve({ ...PROJECT, status: body.status }));
-    mockApi(PROJECT, { put });
+  it("changes only the project status from the badge", async () => {
+    const put = vi.fn();
+    const patch = vi.fn((_url: string, body: Record<string, unknown>) =>
+      Promise.resolve({ ...PROJECT, status: body.status, version: 3 }),
+    );
+    mockApi(PROJECT, { put, patch });
 
     render(<ProjectPage />);
 
     await userEvent.selectOptions(await screen.findByLabelText("Estado del proyecto"), "InProgress");
 
     await vi.waitFor(() => expect(screen.getByLabelText("Estado del proyecto")).toHaveValue("InProgress"));
-    expect(put).toHaveBeenCalledWith({
-      clientId: "c1",
-      name: "Website",
-      description: "Corporate site",
-      status: "InProgress",
-      dueDate: "2027-03-01",
-      tags: ["Branding", "Web"],
-    });
+    // Only the status is sent, so edits saved from another tab are not overwritten.
+    expect(patch).toHaveBeenCalledWith("/api/projects/p1/status", { status: "InProgress" });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("keeps the previous status and shows a message when the change fails", async () => {
+    mockApi(PROJECT, { patch: () => Promise.reject(new Error("network")) });
+
+    render(<ProjectPage />);
+
+    await userEvent.selectOptions(await screen.findByLabelText("Estado del proyecto"), "InProgress");
+
+    expect(await screen.findByText("No pudimos cambiar el estado del proyecto. Probá de nuevo.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Estado del proyecto")).toHaveValue("Planning");
   });
 
   it("links to the edit form, keeping the origin list", async () => {

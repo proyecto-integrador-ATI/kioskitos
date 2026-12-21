@@ -18,6 +18,7 @@ public sealed class ProjectTask
     public string Name { get; private set; } = null!;
     public string? Description { get; private set; }
     public ProjectStatus Status { get; private set; }
+    public TaskPriority Priority { get; private set; }
     public decimal? EstimatedHours { get; private set; }
 
     /// <summary>Hours logged on the task. Stays at 0 until time logging exists.</summary>
@@ -28,6 +29,14 @@ public sealed class ProjectTask
     public DateOnly? DueDate { get; private set; }
     public bool HasDeliverable { get; private set; }
     public string? Comments { get; private set; }
+
+    /// <summary>Start of the slot the task is planned in, in UTC. Null while the task is unplanned.</summary>
+    public DateTime? PlannedStart { get; private set; }
+
+    /// <summary>End of the planned slot, in UTC, after <see cref="PlannedStart"/>. Set together with it.</summary>
+    public DateTime? PlannedEnd { get; private set; }
+
+    public bool IsPlanned => PlannedStart is not null;
 
     public IReadOnlyCollection<ProjectTaskTag> Tags => _tags.AsReadOnly();
 
@@ -41,7 +50,8 @@ public sealed class ProjectTask
         DateOnly? dueDate,
         bool hasDeliverable,
         string? comments,
-        ProjectStatus status = ProjectStatus.Planning)
+        ProjectStatus status = ProjectStatus.Planning,
+        TaskPriority priority = TaskPriority.Medium)
     {
         if (stageId == Guid.Empty)
         {
@@ -59,12 +69,14 @@ public sealed class ProjectTask
         }
 
         EnsureValidStatus(status);
+        EnsureValidPriority(priority);
 
         Id = Guid.NewGuid();
         StageId = stageId;
         Name = name.Trim();
         Description = Normalize(description);
         Status = status;
+        Priority = priority;
         EstimatedHours = estimatedHours;
         LoggedHours = 0;
         CreatedAt = DateTime.UtcNow;
@@ -83,6 +95,7 @@ public sealed class ProjectTask
         string name,
         string? description,
         ProjectStatus status,
+        TaskPriority priority,
         decimal? estimatedHours,
         DateOnly? dueDate,
         bool hasDeliverable,
@@ -104,11 +117,13 @@ public sealed class ProjectTask
         }
 
         EnsureValidStatus(status);
+        EnsureValidPriority(priority);
 
         StageId = stageId;
         Name = name.Trim();
         Description = Normalize(description);
         Status = status;
+        Priority = priority;
         EstimatedHours = estimatedHours;
         DueDate = dueDate;
         HasDeliverable = hasDeliverable;
@@ -121,6 +136,38 @@ public sealed class ProjectTask
         EnsureValidStatus(status);
 
         Status = status;
+        Touch();
+    }
+
+    /// <summary>Places the task in a time slot. Planning an already planned task moves it.</summary>
+    public void Plan(DateTime start, DateTime end)
+    {
+        // UTC only, like events, so the calendar can compare tasks and events without guessing time zones.
+        if (start.Kind != DateTimeKind.Utc || end.Kind != DateTimeKind.Utc)
+        {
+            throw new ArgumentException("The planned slot must be in UTC.");
+        }
+
+        if (end <= start)
+        {
+            throw new ArgumentException("The planned slot must end after it starts.", nameof(end));
+        }
+
+        PlannedStart = start;
+        PlannedEnd = end;
+        Touch();
+    }
+
+    /// <summary>Takes the task out of the calendar. Unplanning an unplanned task does nothing.</summary>
+    public void Unplan()
+    {
+        if (!IsPlanned)
+        {
+            return;
+        }
+
+        PlannedStart = null;
+        PlannedEnd = null;
         Touch();
     }
 
@@ -166,6 +213,14 @@ public sealed class ProjectTask
         if (!Enum.IsDefined(status))
         {
             throw new ArgumentOutOfRangeException(nameof(status), status, "Invalid task status.");
+        }
+    }
+
+    private static void EnsureValidPriority(TaskPriority priority)
+    {
+        if (!Enum.IsDefined(priority))
+        {
+            throw new ArgumentOutOfRangeException(nameof(priority), priority, "Invalid task priority.");
         }
     }
 

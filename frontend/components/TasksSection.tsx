@@ -116,6 +116,7 @@ export function TasksSection({ projectId, stages, stageId, selectedTaskId, onOpe
             due={due.label}
             overdue={due.overdue && isPending(task)}
             status={task.status}
+            priority={task.priority}
             state={task.id === selectedTaskId ? "selected" : "default"}
             onOpen={() => onOpenTask(task.id)}
             onStatusChange={(s) => changeStatus(task.id, s)}

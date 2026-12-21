@@ -219,6 +219,7 @@ export default function HomePage() {
                         due={due.label}
                         overdue={due.overdue}
                         status={task.status}
+                        priority={task.priority}
                         state={openTask?.taskId === task.id ? "selected" : "default"}
                         onOpen={() => setOpenTask({ projectId: task.project.id, taskId: task.id, context })}
                         onStatusChange={(status) => changeStatus(task, status)}

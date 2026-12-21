@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { addStage, stageDetails } from "./projects";
+import { addStage, changeProjectStatus, stageDetails } from "./projects";
 
 const apiFetch = vi.fn();
 
@@ -43,6 +43,19 @@ describe("projects service", () => {
       body: JSON.stringify(input),
     });
     expect(result).toEqual(stage);
+  });
+
+  it("changes only the project status with PATCH", async () => {
+    apiFetch.mockResolvedValueOnce({ id: "p1", status: "Finished", version: 3 });
+
+    const result = await changeProjectStatus("p1", "Finished");
+
+    expect(apiFetch).toHaveBeenCalledWith("/api/projects/p1/status", {
+      method: "PATCH",
+      headers: { Authorization: "Bearer jwt" },
+      body: JSON.stringify({ status: "Finished" }),
+    });
+    expect(result).toMatchObject({ status: "Finished", version: 3 });
   });
 
   it("lists the task count of a saved stage first, in singular or plural", () => {

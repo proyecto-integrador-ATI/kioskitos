@@ -46,6 +46,7 @@ const TASK = {
   status: "InProgress",
   estimatedHours: 4,
   loggedHours: 2,
+  priority: "Medium",
   createdAt: "2026-11-21T18:00:00Z",
   updatedAt: "2026-11-21T18:00:00Z",
   dueDate: "2027-03-01",
@@ -108,6 +109,8 @@ describe("EditTaskPage", () => {
     await userEvent.clear(name);
     await userEvent.type(name, "Landing");
     await userEvent.selectOptions(screen.getByLabelText("Etapa"), "Desarrollo");
+    expect(screen.getByRole("radio", { name: "Media" })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: "Baja" }));
     await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
 
     expect(push).toHaveBeenCalledWith("/projects/p1/tasks/t1");
@@ -116,6 +119,7 @@ describe("EditTaskPage", () => {
       stageId: "s2",
       description: "Home and contact",
       status: "InProgress",
+      priority: "Low",
       estimatedHours: 4,
       dueDate: "2027-03-01",
       hasDeliverable: true,
@@ -146,10 +150,12 @@ describe("EditTaskPage", () => {
     const name = await screen.findByLabelText("Nombre");
     await userEvent.clear(name);
     await userEvent.type(name, "Landing");
+    await userEvent.click(screen.getByRole("radio", { name: "Alta" }));
     await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Elegí una etapa del proyecto.");
     expect(name).toHaveValue("Landing");
+    expect(screen.getByRole("radio", { name: "Alta" })).toBeChecked();
     expect(push).not.toHaveBeenCalled();
   });
 

@@ -1,13 +1,18 @@
 namespace Kioskitos.Domain.Entities;
 
-/// <summary>Whether the event already exists in the user's "Kioskitos" Google calendar.</summary>
+/// <summary>Whether the user's "Kioskitos" Google calendar has the latest version of the event.</summary>
 public enum EventSyncStatus
 {
     Synced,
+
+    /// <summary>
+    /// Not in Google yet, or edited since its last sync. With a GoogleEventId the Google event exists
+    /// and the next sync updates it; without one, the next sync creates it.
+    /// </summary>
     Pending
 }
 
-/// <summary>Why the last attempt to create the event in Google Calendar did not work.</summary>
+/// <summary>Why the last attempt to create or update the event in Google Calendar did not work.</summary>
 public enum EventSyncError
 {
     /// <summary>The user has not connected Google Calendar.</summary>

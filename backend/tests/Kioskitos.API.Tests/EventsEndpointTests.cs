@@ -28,7 +28,8 @@ public sealed class EventsEndpointTests(KioskitosWebApplicationFactory factory)
         { "POST", "/api/events" },
         { "GET", $"/api/events/{Guid.NewGuid()}" },
         { "GET", "/api/events" },
-        { "POST", $"/api/events/{Guid.NewGuid()}/sync" }
+        { "POST", $"/api/events/{Guid.NewGuid()}/sync" },
+        { "PUT", $"/api/events/{Guid.NewGuid()}" }
     };
 
     [Theory]
@@ -170,6 +171,107 @@ public sealed class EventsEndpointTests(KioskitosWebApplicationFactory factory)
 
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/events/{foreign.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/events/{foreign.Id}/sync", null)).StatusCode);
+
+        var update = await client.PutAsJsonAsync($"/api/events/{foreign.Id}", new
+        {
+            title = "Mine now",
+            startsAt = "2026-12-22T10:00:00Z",
+            endsAt = "2026-12-22T11:00:00Z"
+        });
+        Assert.Equal(HttpStatusCode.NotFound, update.StatusCode);
+        Assert.Equal("event_not_found", await ErrorCodeAsync(update));
+        Assert.Equal("Hidden", foreign.Title);
+    }
+
+    [Fact]
+    public async Task Update_SyncedEvent_ReturnsItUpdatedInGoogle()
+    {
+        var calendarEvent = SavedSyncedEvent();
+        var link = _links.Add(_user.Id, EventLinkType.Client, "Luna Café");
+        _connections.Connect(_user.Id);
+
+        var response = await CreateClient(_user).PutAsJsonAsync($"/api/events/{calendarEvent.Id}", new
+        {
+            title = "Reunión",
+            description = "Con Ana",
+            startsAt = "2026-12-23T10:00:00-03:00",
+            endsAt = "2026-12-23T11:30:00-03:00",
+            link = new { type = "Client", id = link.Id }
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Reunión", json.GetProperty("title").GetString());
+        Assert.Equal("2026-12-23T13:00:00Z", json.GetProperty("startsAt").GetString());
+        Assert.Equal("Luna Café", json.GetProperty("link").GetProperty("name").GetString());
+        Assert.Equal("Synced", json.GetProperty("syncStatus").GetString());
+        Assert.Equal("Reunión · Luna Café", Assert.Single(_google.Updated).Data.Summary);
+    }
+
+    [Fact]
+    public async Task Update_WhenGoogleFails_ReturnsOkWithPendingEvent()
+    {
+        var calendarEvent = SavedSyncedEvent();
+        _connections.Connect(_user.Id);
+        _google.NextUpdateStatus = GoogleEventUpdateStatus.Unavailable;
+
+        var response = await CreateClient(_user).PutAsJsonAsync($"/api/events/{calendarEvent.Id}", new
+        {
+            title = "Reunión",
+            startsAt = "2026-12-23T00:00:00Z",
+            isAllDay = true
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Pending", json.GetProperty("syncStatus").GetString());
+        Assert.Equal("GoogleUnavailable", json.GetProperty("syncError").GetString());
+        Assert.Equal("2026-12-24T00:00:00Z", json.GetProperty("endsAt").GetString());
+        Assert.Equal("Reunión", calendarEvent.Title);
+    }
+
+    [Fact]
+    public async Task Update_WithInvalidDates_ReturnsBadRequest()
+    {
+        var calendarEvent = SavedSyncedEvent();
+
+        var response = await CreateClient(_user).PutAsJsonAsync($"/api/events/{calendarEvent.Id}", new
+        {
+            title = "Reunión",
+            startsAt = "2026-12-23T10:00:00Z",
+            endsAt = "2026-12-23T09:00:00Z"
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("invalid_dates", await ErrorCodeAsync(response));
+        Assert.Equal("Entrega", calendarEvent.Title);
+    }
+
+    [Fact]
+    public async Task Update_WithLinkOfAnotherUser_ReturnsNotFound()
+    {
+        var calendarEvent = SavedSyncedEvent();
+        var foreignLink = _links.Add(_otherUser.Id, EventLinkType.Project, "Foreign");
+
+        var response = await CreateClient(_user).PutAsJsonAsync($"/api/events/{calendarEvent.Id}", new
+        {
+            title = "Reunión",
+            startsAt = "2026-12-23T10:00:00Z",
+            endsAt = "2026-12-23T11:00:00Z",
+            link = new { type = "Project", id = foreignLink.Id }
+        });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("link_not_found", await ErrorCodeAsync(response));
+    }
+
+    private CalendarEvent SavedSyncedEvent()
+    {
+        var start = new DateTime(2026, 12, 22, 13, 0, 0, DateTimeKind.Utc);
+        var calendarEvent = new CalendarEvent(_user.Id, "Entrega", null, start, start.AddHours(1), false, null);
+        calendarEvent.MarkSynced("google-id");
+        _events.Saved.Add(calendarEvent);
+        return calendarEvent;
     }
 
     [Fact]

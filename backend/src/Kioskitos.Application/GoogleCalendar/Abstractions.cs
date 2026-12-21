@@ -17,11 +17,26 @@ public interface IGoogleCalendarGateway
 
     /// <summary>Creates a secondary calendar and returns its id.</summary>
     Task<string> CreateCalendarAsync(string refreshToken, string name, CancellationToken ct);
+
+    /// <summary>
+    /// Checks that the refresh token still works and that the calendar still exists.
+    /// Google failures are returned as a status instead of thrown.
+    /// </summary>
+    Task<GoogleCalendarCheckStatus> CheckCalendarAsync(string refreshToken, string calendarId, CancellationToken ct);
+}
+
+public enum GoogleCalendarCheckStatus
+{
+    Available,
+    AuthorizationRevoked,
+    CalendarNotFound,
+    Unavailable
 }
 
 /// <summary>
-/// Event to create in Google. <see cref="EventId"/> is chosen by Kioskitos so a repeated insert is
-/// detected. For all-day events the dates are 00:00 UTC and <see cref="EndsAt"/> is exclusive.
+/// Event to create or update in Google. On insert, <see cref="EventId"/> is chosen by Kioskitos so a
+/// repeated insert is detected; on update it is the existing Google event. For all-day events the
+/// dates are 00:00 UTC and <see cref="EndsAt"/> is exclusive.
 /// </summary>
 public sealed record GoogleEventData(
     string CalendarId,
@@ -46,6 +61,16 @@ public sealed record GoogleEventInsertResult(GoogleEventInsertStatus Status, str
     public static GoogleEventInsertResult Failed(GoogleEventInsertStatus status) => new(status, null);
 }
 
+public enum GoogleEventUpdateStatus
+{
+    Updated,
+
+    /// <summary>The event, or its calendar, no longer exists in Google (404 or 410).</summary>
+    NotFound,
+    AuthorizationRevoked,
+    Unavailable
+}
+
 public interface IGoogleCalendarEventGateway
 {
     /// <summary>
@@ -53,6 +78,12 @@ public interface IGoogleCalendarEventGateway
     /// Google failures are returned as a status instead of thrown, so the event can stay pending.
     /// </summary>
     Task<GoogleEventInsertResult> InsertEventAsync(string refreshToken, GoogleEventData data, CancellationToken ct);
+
+    /// <summary>
+    /// Replaces the Google event <see cref="GoogleEventData.EventId"/> with the data. An event the user
+    /// deleted in Google but that is still in its trash is restored. Failures are returned as a status.
+    /// </summary>
+    Task<GoogleEventUpdateStatus> UpdateEventAsync(string refreshToken, GoogleEventData data, CancellationToken ct);
 }
 
 public enum GoogleEventDeleteStatus

@@ -54,6 +54,7 @@ export type Project = {
   dueDate: string | null; // "YYYY-MM-DD"
   tags: Tag[];
   stages: Stage[]; // in order; empty for projects without stages
+  version: number; // sent back when editing, so a stale form cannot overwrite newer changes
 };
 
 export type ProjectSummary = Pick<Project, "id" | "name" | "status" | "createdAt" | "dueDate" | "tags">;
@@ -93,6 +94,7 @@ export type UpdateProjectInput = {
   status: ProjectStatus;
   dueDate?: string;
   tags: string[];
+  version: number; // the project's version when the form was loaded; 409 project_changed if it moved on
 };
 
 const authHeaders = () => ({ Authorization: `Bearer ${getToken()}` });
@@ -111,20 +113,12 @@ export const updateProject = (id: string, input: UpdateProjectInput) =>
     body: JSON.stringify(input),
   });
 
-/**
- * Changes only the status from the badge menu. The API has no dedicated endpoint, so the
- * project's current general data is sent back unchanged with the new status.
- */
-export const changeProjectStatus = (project: Project, status: ProjectStatus) =>
-  updateProject(project.id, {
-    clientId: project.clientId,
-    name: project.name,
-    description: project.description ?? undefined,
-    objectives: project.objectives ?? undefined,
-    scope: project.scope ?? undefined,
-    status,
-    dueDate: project.dueDate ?? undefined,
-    tags: project.tags.map((t) => t.name),
+/** Changes only the status from the badge menu, keeping edits saved from another tab. */
+export const changeProjectStatus = (projectId: string, status: ProjectStatus) =>
+  apiFetch<Project>(`/api/projects/${encodeURIComponent(projectId)}/status`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify({ status }),
   });
 
 export const getProject = (id: string) =>

@@ -23,7 +23,6 @@ const SYNCED = {
   startsAt: "2026-12-22T13:00:00Z",
   endsAt: "2026-12-22T14:00:00Z",
   isAllDay: false,
-  isDone: false,
   link: null,
   syncStatus: "Synced",
   syncError: null,

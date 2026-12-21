@@ -33,6 +33,7 @@ const PROJECT = {
   dueDate: "2027-03-01",
   tags: [{ id: "t1", name: "Branding" }],
   stages: [{ id: "s1", name: "Diseño", status: "Planning" }],
+  version: 4,
 };
 
 /** Answers each endpoint by path; `update` decides what the PUT does. */
@@ -101,8 +102,28 @@ describe("EditProjectPage", () => {
       status: "InProgress",
       dueDate: "2027-03-01",
       tags: ["Web"],
+      version: 4,
     });
     expect(push).toHaveBeenCalledWith("/projects/p1");
+  });
+
+  it("warns instead of saving when the project changed since the form was opened", async () => {
+    mockApi({
+      update: () =>
+        Promise.reject(new ApiError(409, { status: 409, errorCode: "project_changed" })),
+    });
+    render(<EditProjectPage />);
+
+    const name = await screen.findByLabelText("Nombre");
+    await userEvent.clear(name);
+    await userEvent.type(name, "App");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "El proyecto cambió mientras lo editabas. Recargá para ver los últimos datos.",
+    );
+    expect(name).toHaveValue("App");
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("saves a project with stages whose last stage was deleted", async () => {
