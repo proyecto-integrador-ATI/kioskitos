@@ -14,6 +14,7 @@ import { PageHeader, SectionTitle } from "../../components/PageHeader";
 import { ApiError } from "../../services/apiError";
 import { clearToken, getToken } from "../../services/auth";
 import { getMyProfile, updateMyProfile, type UserProfile } from "../../services/users";
+import { SESSION_EXPIRED_MESSAGE } from "../../services/session";
 
 /**
  * Form rules. Fields are edited as strings and the schema turns them into the
@@ -131,7 +132,7 @@ export default function ProfilePage() {
         }
         setResult({ kind: "error", message: "Revisá los datos ingresados." });
       } else if (err instanceof ApiError && err.status === 401) {
-        setResult({ kind: "error", message: "Tu sesión venció. Volvé a iniciar sesión." });
+        setResult({ kind: "error", message: SESSION_EXPIRED_MESSAGE });
       } else {
         setResult({ kind: "error", message: "No pudimos guardar los cambios. Probá de nuevo." });
       }

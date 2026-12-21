@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
+import { SESSION_EXPIRED_MESSAGE } from "../services/session";
 import { Button } from "./Button";
+import { SessionExpiredAlert } from "./SessionExpiredAlert";
 
-/** Error message box (role="alert"). */
+/** Error message box (role="alert"). The expired-session message adds a button to sign in again. */
 export function Alert({ children }: { children: ReactNode }) {
+  if (children === SESSION_EXPIRED_MESSAGE) return <SessionExpiredAlert />;
   return (
     <p role="alert" className="rounded-md border border-red bg-white px-3 py-2 text-small text-red">
       {children}

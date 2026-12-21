@@ -5,6 +5,7 @@ import { ApiError } from "../services/apiError";
 import { listEvents, type CalendarEvent, type EventLinkType } from "../services/events";
 import { EventCard } from "./EventCard";
 import { EmptyState, LoadError, Loading } from "./Feedback";
+import { SESSION_EXPIRED_MESSAGE } from "../services/session";
 
 type EventListProps = {
   /** Events of this entity and of the ones below it; all the user's events without it. */
@@ -61,7 +62,7 @@ export function EventList({
           kind: "error",
           message:
             e instanceof ApiError && e.status === 401
-              ? "Tu sesión venció. Volvé a iniciar sesión."
+              ? SESSION_EXPIRED_MESSAGE
               : "No pudimos cargar los eventos.",
         });
       });

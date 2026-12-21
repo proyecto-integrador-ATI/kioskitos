@@ -11,6 +11,7 @@ import { getToken } from "../../../../../services/auth";
 import { setNotice } from "../../../../../services/notice";
 import { getProject, listTags, type Project } from "../../../../../services/projects";
 import { createTask } from "../../../../../services/tasks";
+import { SESSION_EXPIRED_MESSAGE } from "../../../../../services/session";
 
 type State =
   | { kind: "loading" }
@@ -27,7 +28,7 @@ function toErrorMessage(err: unknown) {
   if (!(err instanceof ApiError)) return "No pudimos crear la tarea. Probá de nuevo.";
   const errorCode = err.problem?.errorCode;
   if (errorCode && ERROR_MESSAGES[errorCode]) return ERROR_MESSAGES[errorCode];
-  if (err.status === 401) return "Tu sesión venció. Volvé a iniciar sesión.";
+  if (err.status === 401) return SESSION_EXPIRED_MESSAGE;
   if (err.status === 400) return ERROR_MESSAGES.invalid_data;
   return "No pudimos crear la tarea. Probá de nuevo.";
 }
