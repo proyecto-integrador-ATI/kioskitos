@@ -199,11 +199,11 @@ export const SYNC_ERROR_MESSAGES: Record<EventSyncError, { message: string; reco
     message: "Google ya no nos deja usar tu calendario. Volvé a conectar Google Calendar y reintentá.",
     reconnect: true,
   },
-  // Reconnecting reuses the stored calendar id (KSK-8), so it does not bring a deleted calendar back.
+  // Reconnecting creates a new "Kioskitos" calendar when the stored one was deleted.
   CalendarNotFound: {
     message:
-      "No encontramos el calendario “Kioskitos” en tu Google Calendar; puede que se haya borrado. Por ahora el evento queda guardado solo en Kioskitos.",
-    reconnect: false,
+      "No encontramos el calendario “Kioskitos” en tu Google Calendar; puede que se haya borrado. Volvé a conectar Google Calendar para crearlo de nuevo y reintentá.",
+    reconnect: true,
   },
   GoogleUnavailable: {
     message: "Google Calendar no respondió. Probá reintentar la sincronización en un rato.",

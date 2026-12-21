@@ -77,15 +77,14 @@ public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options)
             // An earlier attempt already created it: the id is ours, so the event is in Google.
             return GoogleEventInsertResult.Created(data.EventId);
         }
-        catch (GoogleApiException ex) when (ex.HttpStatusCode == HttpStatusCode.NotFound)
+        catch (Exception ex) when (ClassifyFailure(ex, ct) is { } failure)
         {
-            return GoogleEventInsertResult.Failed(GoogleEventInsertStatus.CalendarNotFound);
-        }
-        catch (Exception ex) when (IsGoogleFailure(ex, ct))
-        {
-            return GoogleEventInsertResult.Failed(IsAuthorizationRevoked(ex)
-                ? GoogleEventInsertStatus.AuthorizationRevoked
-                : GoogleEventInsertStatus.Unavailable);
+            return GoogleEventInsertResult.Failed(failure switch
+            {
+                GoogleCalendarCheckStatus.AuthorizationRevoked => GoogleEventInsertStatus.AuthorizationRevoked,
+                GoogleCalendarCheckStatus.CalendarNotFound => GoogleEventInsertStatus.CalendarNotFound,
+                _ => GoogleEventInsertStatus.Unavailable
+            });
         }
     }
 
@@ -110,36 +109,60 @@ public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options)
 
             return GoogleEventUpdateStatus.Updated;
         }
-        catch (GoogleApiException ex) when (ex.HttpStatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+        catch (Exception ex) when (ClassifyFailure(ex, ct) is { } failure)
         {
-            return GoogleEventUpdateStatus.NotFound;
+            // 404/410 here means the event (or its calendar) is gone, which the caller handles as NotFound.
+            return failure switch
+            {
+                GoogleCalendarCheckStatus.CalendarNotFound => GoogleEventUpdateStatus.NotFound,
+                GoogleCalendarCheckStatus.AuthorizationRevoked => GoogleEventUpdateStatus.AuthorizationRevoked,
+                _ => GoogleEventUpdateStatus.Unavailable
+            };
         }
-        catch (Exception ex) when (IsGoogleFailure(ex, ct))
+    }
+
+    public async Task<GoogleCalendarCheckStatus> CheckCalendarAsync(
+        string refreshToken, string calendarId, CancellationToken ct)
+    {
+        try
         {
-            return IsAuthorizationRevoked(ex)
-                ? GoogleEventUpdateStatus.AuthorizationRevoked
-                : GoogleEventUpdateStatus.Unavailable;
+            using var flow = CreateFlow();
+            using var calendarService = CreateCalendarService(flow, refreshToken);
+
+            // Getting the calendar refreshes the access token first, so it also tests the refresh token.
+            await calendarService.Calendars.Get(calendarId).ExecuteAsync(ct);
+
+            return GoogleCalendarCheckStatus.Available;
+        }
+        catch (Exception ex) when (ClassifyFailure(ex, ct) is { } failure)
+        {
+            return failure;
         }
     }
 
     /// <summary>
-    /// Whether the exception is a Google failure that leaves the event pending: an error answer, no
-    /// network or an HttpClient timeout. A cancelled request is not one, so it propagates.
+    /// Maps a Google call failure to why it failed, or null for an unexpected exception that should
+    /// propagate. Never returns <see cref="GoogleCalendarCheckStatus.Available"/>.
     /// </summary>
-    private static bool IsGoogleFailure(Exception ex, CancellationToken ct) =>
-        ex is TokenResponseException or GoogleApiException or HttpRequestException
-        || (ex is TaskCanceledException && !ct.IsCancellationRequested);
-
-    /// <summary>Whether the user has to connect Google Calendar again. Other failures are temporary.</summary>
-    private static bool IsAuthorizationRevoked(Exception ex) => ex switch
+    private static GoogleCalendarCheckStatus? ClassifyFailure(Exception ex, CancellationToken ct) => ex switch
     {
         // The access token is refreshed on demand: only invalid_grant means the refresh token was
         // revoked or expired. Other token errors (e.g. a Google outage) are temporary.
-        TokenResponseException tokenEx => tokenEx.Error?.Error == "invalid_grant",
-        GoogleApiException { HttpStatusCode: HttpStatusCode.Unauthorized } => true,
+        TokenResponseException tokenError => tokenError.Error?.Error == "invalid_grant"
+            ? GoogleCalendarCheckStatus.AuthorizationRevoked
+            : GoogleCalendarCheckStatus.Unavailable,
+        GoogleApiException { HttpStatusCode: HttpStatusCode.NotFound or HttpStatusCode.Gone } =>
+            GoogleCalendarCheckStatus.CalendarNotFound,
+        GoogleApiException { HttpStatusCode: HttpStatusCode.Unauthorized } =>
+            GoogleCalendarCheckStatus.AuthorizationRevoked,
         // 403 is also used for rate limits, which are temporary and need no new authorization.
-        GoogleApiException { HttpStatusCode: HttpStatusCode.Forbidden } apiEx => !IsRateLimit(apiEx),
-        _ => false
+        GoogleApiException { HttpStatusCode: HttpStatusCode.Forbidden } apiError when !IsRateLimit(apiError) =>
+            GoogleCalendarCheckStatus.AuthorizationRevoked,
+        GoogleApiException => GoogleCalendarCheckStatus.Unavailable,
+        // No network, or an HttpClient timeout (not a cancelled request).
+        HttpRequestException => GoogleCalendarCheckStatus.Unavailable,
+        TaskCanceledException when !ct.IsCancellationRequested => GoogleCalendarCheckStatus.Unavailable,
+        _ => null
     };
 
     private static bool IsRateLimit(GoogleApiException ex) =>
