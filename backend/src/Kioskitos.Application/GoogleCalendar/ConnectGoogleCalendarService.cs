@@ -7,7 +7,8 @@ public enum ConnectGoogleCalendarError
 {
     InvalidCode,
     MissingCalendarScope,
-    MissingRefreshToken
+    MissingRefreshToken,
+    GoogleUnavailable
 }
 
 public sealed record ConnectGoogleCalendarResult(string? CalendarId, ConnectGoogleCalendarError? Error)
@@ -87,6 +88,13 @@ public sealed class ConnectGoogleCalendarService(
         if (check == GoogleCalendarCheckStatus.AuthorizationRevoked)
         {
             return ConnectGoogleCalendarResult.Failure(ConnectGoogleCalendarError.MissingRefreshToken);
+        }
+
+        // Without an answer from Google it is unknown whether the calendar still exists, so the
+        // connection cannot be reported as working (it would keep a deleted calendar's id).
+        if (check == GoogleCalendarCheckStatus.Unavailable)
+        {
+            return ConnectGoogleCalendarResult.Failure(ConnectGoogleCalendarError.GoogleUnavailable);
         }
 
         if (check == GoogleCalendarCheckStatus.CalendarNotFound)

@@ -81,6 +81,22 @@ public sealed class GoogleCalendarEndpointTests(KioskitosWebApplicationFactory f
         Assert.Equal("google_unavailable", json.GetProperty("errorCode").GetString());
     }
 
+    [Fact]
+    public async Task Connect_WhenGoogleDoesNotAnswerTheCheck_ReturnsServiceUnavailableProblem()
+    {
+        _connections.Connect(_user.Id);
+        var google = new FakeGoogleCalendarGateway(
+            new GoogleTokenResult(null, [GoogleCalendarScopes.AppCreated]),
+            GoogleCalendarCheckStatus.Unavailable);
+
+        var response = await CreateClient(google).PostAsJsonAsync(
+            "/api/google-calendar/connect", new { code = "valid-code" });
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("google_unavailable", json.GetProperty("errorCode").GetString());
+    }
+
     private async Task<JsonElement> GetStatusJsonAsync()
     {
         var response = await CreateClient().GetAsync("/api/google-calendar/status");
@@ -88,13 +104,13 @@ public sealed class GoogleCalendarEndpointTests(KioskitosWebApplicationFactory f
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    private HttpClient CreateClient()
+    private HttpClient CreateClient(IGoogleCalendarGateway? google = null)
     {
         var client = factory
             .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton<IGoogleCalendarConnectionRepository>(_connections);
-                services.AddSingleton<IGoogleCalendarGateway>(_google);
+                services.AddSingleton<IGoogleCalendarGateway>(google ?? _google);
                 services.AddSingleton<ITokenProtector>(new PrefixTokenProtector());
             }))
             .CreateClient();

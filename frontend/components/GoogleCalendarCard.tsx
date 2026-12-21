@@ -32,6 +32,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   missing_refresh_token:
     "Google no devolvió el permiso permanente. Quitá Kioskitos de los accesos de tu cuenta de Google y probá de nuevo.",
   invalid_code: "El código de Google venció o no es válido. Probá de nuevo.",
+  google_unavailable: "Google Calendar no respondió y no pudimos revisar tu conexión. Probá de nuevo en un rato.",
 };
 
 const HEADINGS: Record<GoogleCalendarStatus, string> = {

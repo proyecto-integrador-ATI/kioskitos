@@ -131,6 +131,24 @@ public sealed class GoogleCalendarConnectionTests
     }
 
     [Fact]
+    public async Task Connect_WhenGoogleDoesNotAnswerTheCheck_ReturnsGoogleUnavailableAndSavesNothing()
+    {
+        var existing = ExistingConnection();
+        var google = new FakeGoogleCalendarGateway(
+            new GoogleTokenResult("new-token", [GoogleCalendarScopes.AppCreated]),
+            GoogleCalendarCheckStatus.Unavailable);
+        var connections = new FakeConnectionRepository(existing);
+        var service = new ConnectGoogleCalendarService(google, new PrefixTokenProtector(), connections);
+
+        var result = await service.ConnectAsync(UserId, "valid-code", CancellationToken.None);
+
+        Assert.Equal(ConnectGoogleCalendarError.GoogleUnavailable, result.Error);
+        Assert.Equal(0, google.CreatedCalendars);
+        Assert.Equal(0, connections.Saves);
+        Assert.Equal("protected:old-token", existing.EncryptedRefreshToken);
+    }
+
+    [Fact]
     public async Task Connect_WhenStoredTokenCannotBeDecryptedAndNoNewOne_ReturnsMissingRefreshToken()
     {
         var existing = ExistingConnection();

@@ -28,16 +28,7 @@ public sealed class GoogleCalendarController(
             return Ok(new GoogleCalendarStatusResponse(result.Status!.Value, result.CalendarId));
         }
 
-        var problem = new ProblemDetails
-        {
-            Status = StatusCodes.Status503ServiceUnavailable,
-            Title = "Could not check Google Calendar",
-            Detail = "Google Calendar did not respond. Please try again later.",
-            Instance = HttpContext.Request.Path
-        };
-        problem.Extensions["errorCode"] = "google_unavailable";
-
-        return StatusCode(StatusCodes.Status503ServiceUnavailable, problem);
+        return GoogleUnavailableProblem("Could not check Google Calendar");
     }
 
     [HttpPost("connect")]
@@ -55,6 +46,11 @@ public sealed class GoogleCalendarController(
             return Ok(new ConnectGoogleCalendarResponse(result.CalendarId!, true));
         }
 
+        if (result.Error == ConnectGoogleCalendarError.GoogleUnavailable)
+        {
+            return GoogleUnavailableProblem("Could not connect Google Calendar");
+        }
+
         return result.Error switch
         {
             ConnectGoogleCalendarError.MissingCalendarScope => CalendarProblem(
@@ -67,6 +63,20 @@ public sealed class GoogleCalendarController(
                 "invalid_code",
                 "The Google authorization code is invalid or expired. Please try again.")
         };
+    }
+
+    private ObjectResult GoogleUnavailableProblem(string title)
+    {
+        var problem = new ProblemDetails
+        {
+            Status = StatusCodes.Status503ServiceUnavailable,
+            Title = title,
+            Detail = "Google Calendar did not respond. Please try again later.",
+            Instance = HttpContext.Request.Path
+        };
+        problem.Extensions["errorCode"] = "google_unavailable";
+
+        return StatusCode(StatusCodes.Status503ServiceUnavailable, problem);
     }
 
     private BadRequestObjectResult CalendarProblem(string errorCode, string detail)

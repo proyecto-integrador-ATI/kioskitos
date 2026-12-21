@@ -115,6 +115,20 @@ describe("GoogleCalendarCard", () => {
     expect(alert).toHaveTextContent("missing_calendar_scope");
   });
 
+  it("keeps offering to reconnect when Google does not answer while reconnecting", async () => {
+    mockApi(
+      () => Promise.resolve({ status: "NeedsReconnect", calendarId: "cal" }),
+      () => Promise.reject(new ApiError(503, { errorCode: "google_unavailable" })),
+    );
+    render(<GoogleCalendarCard />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Volver a conectar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Google Calendar no respondió");
+    expect(screen.getByRole("heading", { name: "Volvé a conectar Google Calendar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Volver a conectar" })).toBeEnabled();
+  });
+
   it("shows an error with a retry when the status cannot be checked", async () => {
     apiFetch
       .mockRejectedValueOnce(new ApiError(503, { errorCode: "google_unavailable" }))
