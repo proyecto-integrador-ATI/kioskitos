@@ -12,7 +12,8 @@ namespace Kioskitos.API.Controllers;
 public sealed class EventsController(
     CreateEventService createService,
     EventQueryService queryService,
-    SyncEventService syncService) : ControllerBase
+    SyncEventService syncService,
+    UpdateEventService updateService) : ControllerBase
 {
     /// <summary>
     /// The user's events, ordered by start. Optional filters: a date range (events that overlap
@@ -109,7 +110,32 @@ public sealed class EventsController(
         };
     }
 
-    /// <summary>Retries creating a pending event in Google Calendar. Returns the event with its new sync status.</summary>
+    /// <summary>
+    /// Replaces the event's data (a missing link removes it) and updates it in Google Calendar, or
+    /// creates it there if it was not yet. When Google cannot be used the change is still saved (200)
+    /// and the event comes back with SyncStatus "Pending" and the reason in SyncError.
+    /// </summary>
+    [HttpPut("{eventId:guid}")]
+    public async Task<ActionResult<EventDto>> Update(Guid eventId, UpdateEventRequest request, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var command = new UpdateEventCommand(
+            request.Title,
+            request.Description,
+            request.StartsAt!.Value,
+            request.EndsAt,
+            request.IsAllDay,
+            request.Link is { } link ? new EventLink(link.Type!.Value, link.Id!.Value) : null);
+
+        var result = await updateService.UpdateAsync(userId, eventId, command, ct);
+        return UpdateResponse(result);
+    }
+
+    /// <summary>Retries a pending event in Google Calendar. Returns the event with its new sync status.</summary>
     [HttpPost("{eventId:guid}/sync")]
     public async Task<ActionResult<EventDto>> Sync(Guid eventId, CancellationToken ct)
     {
@@ -127,6 +153,41 @@ public sealed class EventsController(
                 "event_not_found",
                 "The event does not exist.",
                 "Could not sync the event"));
+    }
+
+    private ActionResult<EventDto> UpdateResponse(UpdateEventResult result)
+    {
+        const string title = "Could not update the event";
+
+        return result.Error switch
+        {
+            null => Ok(result.Event),
+            UpdateEventError.EventNotFound => NotFound(EventProblem(
+                StatusCodes.Status404NotFound,
+                "event_not_found",
+                "The event does not exist.",
+                title)),
+            UpdateEventError.LinkNotFound => NotFound(EventProblem(
+                StatusCodes.Status404NotFound,
+                "link_not_found",
+                "The linked client, project, stage or task does not exist.",
+                title)),
+            UpdateEventError.Conflict => Conflict(EventProblem(
+                StatusCodes.Status409Conflict,
+                "event_changed",
+                "The event changed while it was being edited. Reload it and try again.",
+                title)),
+            UpdateEventError.InvalidDates => BadRequest(EventProblem(
+                StatusCodes.Status400BadRequest,
+                "invalid_dates",
+                "The event must end after it starts. All-day events take dates at 00:00 UTC.",
+                title)),
+            _ => BadRequest(EventProblem(
+                StatusCodes.Status400BadRequest,
+                "invalid_data",
+                "The event data is invalid. Check the title, the description and the link.",
+                title))
+        };
     }
 
     private ProblemDetails InvalidQueryProblem() => EventProblem(

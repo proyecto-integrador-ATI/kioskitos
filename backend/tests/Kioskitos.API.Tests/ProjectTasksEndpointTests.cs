@@ -62,6 +62,7 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
         var task = Assert.Single(json.EnumerateArray());
         Assert.Equal("Wireframes", task.GetProperty("name").GetString());
         Assert.Equal("InProgress", task.GetProperty("status").GetString());
+        Assert.Equal("Medium", task.GetProperty("priority").GetString());
         Assert.Equal(JsonValueKind.Null, task.GetProperty("stageId").ValueKind);
         Assert.False(task.TryGetProperty("description", out _)); // the list DTO has no long texts
     }
@@ -124,7 +125,7 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
     public async Task Update_WithoutJwt_ReturnsUnauthorized()
     {
         var response = await _factory.CreateClient().PutAsJsonAsync(
-            $"/api/projects/{Guid.NewGuid()}/tasks/{Guid.NewGuid()}", new { name = "Landing", status = "Planning" });
+            $"/api/projects/{Guid.NewGuid()}/tasks/{Guid.NewGuid()}", new { name = "Landing", status = "Planning", priority = "Medium" });
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -139,12 +140,13 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
 
         var response = await CreateClient(_user).PutAsJsonAsync(
             $"/api/projects/{project.Id}/tasks/{task.Id}",
-            new { stageId = development.Id, name = "Landing", status = "InReview", tags = new[] { "Web" } });
+            new { stageId = development.Id, name = "Landing", status = "InReview", priority = "High", tags = new[] { "Web" } });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Landing", json.GetProperty("name").GetString());
         Assert.Equal("InReview", json.GetProperty("status").GetString());
+        Assert.Equal("High", json.GetProperty("priority").GetString());
         Assert.Equal(development.Id, json.GetProperty("stageId").GetGuid());
         Assert.Equal("Web", json.GetProperty("tags")[0].GetProperty("name").GetString());
     }
@@ -163,6 +165,40 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
     }
 
     [Fact]
+    public async Task Update_WithoutPriority_ReturnsBadRequestAndKeepsTask()
+    {
+        var project = SeedProject(_user.Id);
+        var task = await SeedTaskAsync(project.Stages.Single(), "Wireframes", ProjectStatus.Planning);
+
+        var response = await CreateClient(_user).PutAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}", new { name = "Landing", status = "Planning" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Wireframes", task.Name);
+    }
+
+    [Theory]
+    [InlineData("\"Urgent\"")]
+    [InlineData("42")]
+    public async Task CreateAndUpdate_WithInvalidPriority_ReturnBadRequest(string priority)
+    {
+        var project = SeedProject(_user.Id);
+        var task = await SeedTaskAsync(project.Stages.Single(), "Wireframes", ProjectStatus.Planning);
+        var client = CreateClient(_user);
+        var saved = _tasks.Saved.Count;
+
+        var created = await client.PostAsync($"/api/projects/{project.Id}/tasks", JsonBody(
+            $$"""{"name": "Landing", "priority": {{priority}}}"""));
+        var updated = await client.PutAsync($"/api/projects/{project.Id}/tasks/{task.Id}", JsonBody(
+            $$"""{"name": "Landing", "status": "Planning", "priority": {{priority}}}"""));
+
+        Assert.Equal(HttpStatusCode.BadRequest, created.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, updated.StatusCode);
+        Assert.Equal(saved, _tasks.Saved.Count);
+        Assert.Equal(TaskPriority.Medium, task.Priority);
+    }
+
+    [Fact]
     public async Task Update_ToStageOfAnotherProject_ReturnsInvalidStage()
     {
         var project = SeedProject(_user.Id, "Design");
@@ -171,7 +207,7 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
 
         var response = await CreateClient(_user).PutAsJsonAsync(
             $"/api/projects/{project.Id}/tasks/{task.Id}",
-            new { stageId = otherProject.Stages.Single().Id, name = "Landing", status = "Planning" });
+            new { stageId = otherProject.Stages.Single().Id, name = "Landing", status = "Planning", priority = "Medium" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -201,7 +237,7 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
         var client = CreateClient(_user);
 
         var put = await client.PutAsJsonAsync(
-            $"/api/projects/{project.Id}/tasks/{task.Id}", new { name = "Landing", status = "Planning" });
+            $"/api/projects/{project.Id}/tasks/{task.Id}", new { name = "Landing", status = "Planning", priority = "Medium" });
         var patch = await client.PatchAsJsonAsync(
             $"/api/projects/{project.Id}/tasks/{task.Id}/status", new { status = "Finished" });
 
@@ -226,7 +262,7 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
 
         var updated = await client.PutAsJsonAsync(
             $"/api/projects/{project.Id}/tasks/{saved.Id}",
-            new { name = "Wireframes", status = "Planning", estimatedHours = 10000m });
+            new { name = "Wireframes", status = "Planning", priority = "Medium", estimatedHours = 10000m });
 
         Assert.Equal(HttpStatusCode.BadRequest, updated.StatusCode);
         Assert.Equal(12.5m, saved.EstimatedHours);
@@ -283,6 +319,9 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
         _projects.Saved.Add(project);
         return project;
     }
+
+    // Raw JSON, to send values an anonymous object cannot (an unknown enum name or a number).
+    private static StringContent JsonBody(string json) => new(json, System.Text.Encoding.UTF8, "application/json");
 
     private async Task<ProjectTask> SeedTaskAsync(Stage stage, string name, ProjectStatus status)
     {

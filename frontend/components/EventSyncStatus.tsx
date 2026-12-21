@@ -21,11 +21,6 @@ export function EventSyncBadge({ status }: { status: CalendarEvent["syncStatus"]
   );
 }
 
-/** "Realizado" pill of a done event. */
-export function EventDoneBadge() {
-  return <span className="rounded-full border border-line bg-selected px-3 py-1 text-caption text-green">Realizado</span>;
-}
-
 type EventSyncPanelProps = {
   event: CalendarEvent;
   /** Called with the event returned by the retry, synced or still pending. */
@@ -70,7 +65,11 @@ export function EventSyncPanel({ event, onSynced }: EventSyncPanelProps) {
     <section aria-label="Sincronización" className="flex flex-col gap-3 rounded-[10px] border border-line bg-white p-4">
       <EventSyncBadge status="Pending" />
       <p className="text-small text-green">
-        Guardamos el evento en Kioskitos, pero todavía no está en tu Google Calendar. {reason.message}
+        {/* With a Google id the event is in Google already: what is missing is the last change. */}
+        {event.googleEventId
+          ? "Guardamos los cambios en Kioskitos, pero todavía no están en tu Google Calendar."
+          : "Guardamos el evento en Kioskitos, pero todavía no está en tu Google Calendar."}{" "}
+        {reason.message}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={retry} disabled={syncing}>

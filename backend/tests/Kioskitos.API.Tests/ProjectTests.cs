@@ -447,6 +447,42 @@ public sealed class ProjectTests
     }
 
     [Fact]
+    public void UpdateDetailsAndChangeStatus_BumpVersion_StageChangesDoNot()
+    {
+        var project = CreateProject(hasStages: true);
+        Assert.Equal(0, project.Version);
+
+        project.UpdateDetails(ClientId, "Renamed", null, null, null, ProjectStatus.Planning, null);
+        project.ChangeStatus(ProjectStatus.Blocked);
+        Assert.Equal(2, project.Version);
+
+        project.AddStage(new StageName(UserId, "Design"));
+        Assert.Equal(2, project.Version);
+    }
+
+    [Fact]
+    public void ChangeStatus_ChangesOnlyTheStatus()
+    {
+        var project = CreateProject();
+        var name = project.Name;
+
+        project.ChangeStatus(ProjectStatus.Finished);
+
+        Assert.Equal(ProjectStatus.Finished, project.Status);
+        Assert.Equal(name, project.Name);
+        Assert.NotNull(project.UpdatedAt);
+    }
+
+    [Fact]
+    public void ChangeStatus_WithUndefinedStatus_Throws()
+    {
+        var project = CreateProject();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => project.ChangeStatus((ProjectStatus)99));
+        Assert.Equal(0, project.Version);
+    }
+
+    [Fact]
     public void RemoveStage_LastNamedStage_LeavesProjectWithoutStages()
     {
         var project = CreateProject(hasStages: true);

@@ -57,6 +57,25 @@ public sealed class SyncEventServiceTests
     }
 
     [Fact]
+    public async Task Sync_EventEditedAfterSyncing_UpdatesTheSameGoogleEvent()
+    {
+        var calendarEvent = SavedPendingEvent();
+        calendarEvent.MarkSynced("google-id");
+        calendarEvent.Update("Reunión", null, Start, Start.AddHours(2), false, null);
+        calendarEvent.MarkPending(EventSyncError.GoogleUnavailable);
+        _connections.Connect(UserId);
+
+        var result = await CreateService().SyncAsync(UserId, calendarEvent.Id, CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Empty(_google.Inserted);
+        var data = Assert.Single(_google.Updated).Data;
+        Assert.Equal("google-id", data.EventId);
+        Assert.Equal("Reunión", data.Summary);
+        Assert.Equal(EventSyncStatus.Synced, result.Event!.SyncStatus);
+    }
+
+    [Fact]
     public async Task Sync_AlreadySyncedEvent_DoesNotCallGoogle()
     {
         var calendarEvent = SavedPendingEvent();

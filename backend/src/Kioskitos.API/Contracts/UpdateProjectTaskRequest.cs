@@ -10,6 +10,8 @@ public sealed record UpdateProjectTaskRequest(
     [Required, MaxLength(ProjectTask.NameMaxLength)] string Name,
     [MaxLength(ProjectTask.TextMaxLength)] string? Description,
     [Required] ProjectStatus? Status,
+    // Required like the status: a full update never resets the priority behind the user's back.
+    [Required] TaskPriority? Priority,
     [Range(typeof(decimal), "0", "9999.99",
         ParseLimitsInInvariantCulture = true,
         ConvertValueInInvariantCulture = true)] decimal? EstimatedHours,

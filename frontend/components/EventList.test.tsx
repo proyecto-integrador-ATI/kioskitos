@@ -17,7 +17,6 @@ const event = (overrides: Record<string, unknown>) => ({
   startsAt: "2026-12-22T00:00:00Z",
   endsAt: "2026-12-23T00:00:00Z",
   isAllDay: true,
-  isDone: false,
   link: null,
   syncStatus: "Synced",
   syncError: null,
@@ -65,15 +64,14 @@ describe("EventList", () => {
     expect(apiFetch).toHaveBeenCalledWith("/api/events", { headers: { Authorization: "Bearer jwt" } });
   });
 
-  it("marks pending and done events", async () => {
-    apiFetch.mockResolvedValue([event({ syncStatus: "Pending", syncError: "NotConnected", isDone: true })]);
+  it("marks pending events", async () => {
+    apiFetch.mockResolvedValue([event({ syncStatus: "Pending", syncError: "NotConnected" })]);
 
     render(<EventList emptyTitle="Sin eventos" />);
 
     const card = await screen.findByRole("article", { name: "Kickoff" });
     expect(card).toHaveClass("border-dashed", "border-red");
     expect(within(card).getByText("Pendiente de sincronizar")).toBeInTheDocument();
-    expect(within(card).getByText("Realizado")).toBeInTheDocument();
   });
 
   it("asks for the events of the link from the start of today", async () => {

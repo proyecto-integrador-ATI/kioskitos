@@ -22,9 +22,10 @@ public sealed class UpdateProjectServiceTests
         string name = "App",
         Guid? clientId = null,
         string? description = null,
-        string[]? tags = null) =>
+        string[]? tags = null,
+        int version = 0) =>
         new(clientId ?? ClientId, name, description, null, null,
-            ProjectStatus.InProgress, null, tags ?? []);
+            ProjectStatus.InProgress, null, tags ?? [], version);
 
     private async Task<Project> SeedAsync(Guid userId, bool hasStages = false, params Tag[] tags)
     {
@@ -128,5 +129,124 @@ public sealed class UpdateProjectServiceTests
 
         Assert.Equal(UpdateProjectError.InvalidData, result.Error);
         Assert.Equal("Website", project.Name);
+    }
+
+    [Fact]
+    public async Task Update_BumpsTheVersion()
+    {
+        var project = await SeedAsync(UserId);
+
+        var result = await CreateService().UpdateAsync(UserId, project.Id, Command(), CancellationToken.None);
+
+        Assert.Equal(1, result.Project!.Version);
+    }
+
+    [Fact]
+    public async Task Update_WithStaleVersion_ReturnsProjectChangedAndKeepsTheNewerSave()
+    {
+        var project = await SeedAsync(UserId);
+        // Another tab saved a new status after this form was opened at version 0.
+        project.ChangeStatus(ProjectStatus.Blocked);
+        var callsBefore = _projects.SaveChangesCalls;
+
+        var result = await CreateService().UpdateAsync(
+            UserId, project.Id, Command(description: "Stale"), CancellationToken.None);
+
+        Assert.Equal(UpdateProjectError.ProjectChanged, result.Error);
+        Assert.Equal(callsBefore, _projects.SaveChangesCalls);
+        Assert.Equal("Old", project.Description);
+        Assert.Equal(ProjectStatus.Blocked, project.Status);
+    }
+
+    [Fact]
+    public async Task Update_WhenAnotherSaveWinsTheRace_ReturnsProjectChanged()
+    {
+        var seeded = await SeedAsync(UserId);
+        var loads = 0;
+        _projects.LoadForUpdate = () =>
+        {
+            // The first load sees version 0; by the retry another request has saved version 1.
+            var fresh = new Project(UserId, ClientId, "Website", "Old", null, null, false, null);
+            if (++loads > 1)
+            {
+                fresh.ChangeStatus(ProjectStatus.Blocked);
+            }
+
+            return fresh;
+        };
+        _projects.FailNextSaveWithConcurrencyConflict = true;
+
+        var result = await CreateService().UpdateAsync(UserId, seeded.Id, Command(), CancellationToken.None);
+
+        Assert.Equal(UpdateProjectError.ProjectChanged, result.Error);
+        Assert.Equal(2, loads);
+    }
+
+    [Fact]
+    public async Task ChangeStatus_ChangesOnlyTheStatusKeepingEditsSavedElsewhere()
+    {
+        var project = await SeedAsync(UserId);
+        // Another tab saved a new description after this page loaded the project.
+        project.UpdateDetails(ClientId, "Website", "Newer", "Goals", "Scope",
+            ProjectStatus.Planning, new DateOnly(2027, 3, 1));
+
+        var result = await CreateService().ChangeStatusAsync(
+            UserId, project.Id, ProjectStatus.Finished, CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        var dto = result.Project!;
+        Assert.Equal(ProjectStatus.Finished, dto.Status);
+        Assert.Equal("Newer", dto.Description);
+        Assert.Equal(new DateOnly(2027, 3, 1), dto.DueDate);
+        Assert.Equal(2, dto.Version);
+    }
+
+    [Fact]
+    public async Task ChangeStatus_WhenAnotherSaveWinsTheRace_RetriesOnTheFreshProject()
+    {
+        var seeded = await SeedAsync(UserId);
+        var loads = 0;
+        _projects.LoadForUpdate = () =>
+        {
+            var fresh = new Project(UserId, ClientId, "Website", "Old", null, null, false, null);
+            if (++loads > 1)
+            {
+                fresh.UpdateDetails(ClientId, "Website", "Newer", null, null, ProjectStatus.Planning, null);
+            }
+
+            return fresh;
+        };
+        _projects.FailNextSaveWithConcurrencyConflict = true;
+
+        var result = await CreateService().ChangeStatusAsync(
+            UserId, seeded.Id, ProjectStatus.InReview, CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(ProjectStatus.InReview, result.Project!.Status);
+        Assert.Equal("Newer", result.Project.Description);
+        Assert.Equal(2, loads);
+    }
+
+    [Fact]
+    public async Task ChangeStatus_ProjectOfAnotherUser_ReturnsNotFound()
+    {
+        var project = await SeedAsync(OtherUserId);
+
+        var result = await CreateService().ChangeStatusAsync(
+            UserId, project.Id, ProjectStatus.Finished, CancellationToken.None);
+
+        Assert.Equal(UpdateProjectError.NotFound, result.Error);
+        Assert.Equal(ProjectStatus.Planning, project.Status);
+    }
+
+    [Fact]
+    public async Task ChangeStatus_WithUndefinedStatus_ReturnsInvalidData()
+    {
+        var project = await SeedAsync(UserId);
+
+        var result = await CreateService().ChangeStatusAsync(
+            UserId, project.Id, (ProjectStatus)99, CancellationToken.None);
+
+        Assert.Equal(UpdateProjectError.InvalidData, result.Error);
     }
 }

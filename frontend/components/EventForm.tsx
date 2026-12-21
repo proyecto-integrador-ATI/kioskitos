@@ -10,8 +10,10 @@ import { addDays, daysBetween, todayIso } from "../services/dates";
 import {
   EVENT_DESCRIPTION_MAX_LENGTH,
   EVENT_TITLE_MAX_LENGTH,
+  fromEventDates,
   LINK_TYPE_LABELS,
   toEventDates,
+  type CalendarEvent,
   type CreateEventInput,
   type EventLinkType,
 } from "../services/events";
@@ -91,13 +93,20 @@ export type EventFormLink = { type: EventLinkType; id: string; projectId?: strin
 
 type Option = { id: string; name: string };
 
+/** What the form submits, for creating and for editing. */
+export type EventFormInput = CreateEventInput;
+
 type EventFormProps = {
   initialLink?: EventFormLink;
   /** Date to start from, e.g. the due date of the linked entity ("YYYY-MM-DD"). */
   suggestedDate?: string;
+  /** Event to edit: fills the form with its data. */
+  event?: CalendarEvent;
+  submitLabel?: string;
+  submittingLabel?: string;
   onCancel: () => void;
   /** Saves the event. Returns an error message to show, or null when it worked. */
-  onSubmit: (input: CreateEventInput) => Promise<string | null>;
+  onSubmit: (input: EventFormInput) => Promise<string | null>;
 };
 
 function blankValues(initialLink?: EventFormLink, suggestedDate?: string): FormInput {
@@ -116,7 +125,19 @@ function blankValues(initialLink?: EventFormLink, suggestedDate?: string): FormI
   };
 }
 
-function toInput(data: FormOutput): CreateEventInput {
+function eventValues(event: CalendarEvent): FormInput {
+  const link = event.link;
+  return {
+    title: event.title,
+    ...fromEventDates(event),
+    description: event.description ?? "",
+    linkType: link?.type ?? "",
+    linkProjectId: link && needsProject(link.type) ? (link.projectId ?? "") : "",
+    linkId: link?.id ?? "",
+  };
+}
+
+function toInput(data: FormOutput): EventFormInput {
   return {
     title: data.title,
     description: data.description || undefined,
@@ -205,10 +226,18 @@ function PendingSyncWarning({ status }: { status: Exclude<GoogleCalendarStatus, 
 }
 
 /**
- * Fields of the event modal ("Nuevo evento" and "Agendar evento"), with the link selector
- * (type + entity). The ids are prefixed because the modal opens over pages with their own forms.
+ * Fields of the event modals ("Nuevo evento", "Agendar evento" and "Editar evento"), with the link
+ * selector (type + entity). The ids are prefixed because the modal opens over pages with their own forms.
  */
-export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: EventFormProps) {
+export function EventForm({
+  initialLink,
+  suggestedDate,
+  event,
+  submitLabel = "Crear evento",
+  submittingLabel = "Creando…",
+  onCancel,
+  onSubmit,
+}: EventFormProps) {
   const prefix = useId();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
@@ -220,7 +249,7 @@ export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: Ev
     formState: { errors, isSubmitting },
   } = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(eventSchema),
-    defaultValues: blankValues(initialLink, suggestedDate),
+    defaultValues: event ? eventValues(event) : blankValues(initialLink, suggestedDate),
   });
 
   const isAllDay = useWatch({ control, name: "isAllDay" });
@@ -369,7 +398,7 @@ export function EventForm({ initialLink, suggestedDate, onCancel, onSubmit }: Ev
           Cancelar
         </Button>
         <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? "Creando…" : "Crear evento"}
+          {isSubmitting ? submittingLabel : submitLabel}
         </Button>
       </ModalActions>
     </form>

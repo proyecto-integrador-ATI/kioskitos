@@ -119,6 +119,70 @@ Configurá ConnectionStrings__Default	.env not loaded in this terminal
 redirect_uri_mismatch	Playground URI missing from the OAuth client
 
 
+## Google Calendar integration
+
+### Connection
+
+- The user connects from *Mi cuenta* with the `auth-code` popup flow; the code is posted to
+  `POST /api/google-calendar/connect`.
+- The only scope requested is `https://www.googleapis.com/auth/calendar.app.created`: it allows
+  creating secondary calendars and managing only the ones the app created (least privilege).
+- On the first connection the backend creates a secondary calendar named **"Kioskitos"** and stores
+  one row per user in `google_calendar_connections`: the `CalendarId` and the refresh token,
+  encrypted with ASP.NET DataProtection (keys persisted in the database).
+- Kioskitos is the source of truth: events are created and edited in Kioskitos and pushed to Google.
+  Changes made directly in Google are not read back.
+
+### Time zone: Uruguay only, for now
+
+Kioskitos targets freelancers in Uruguay, so every user is assumed to be in
+`America/Montevideo` (UTC−3, no daylight saving time). This is a deliberate first-version
+decision, not an omission:
+
+- Dates are stored in UTC. The API accepts instants with an offset (`2026-12-23T10:00:00-03:00`)
+  and normalizes them to UTC.
+- Timed events are sent to Google with `timeZone: "America/Montevideo"` (the `TimeZone` constant
+  in `GoogleCalendarGateway`); the "Kioskitos" calendar is created with the same time zone.
+- Supporting other countries requires storing a time zone per user and using it in both places.
+
+### Event mapping
+
+A Kioskitos event (`CalendarEvent`, table `events`) maps to a Google event as follows:
+
+| Kioskitos | Google Calendar | Notes |
+|---|---|---|
+| `Id` | `id` | The Guid without dashes (`Id.ToString("N")`): Google only accepts `0-9a-v` in client ids. Reusing it makes a retried insert idempotent (Google answers with a conflict instead of creating a copy). |
+| `Title` + link name | `summary` | The linked entity's name goes after the title, e.g. `Entrega · Website`. |
+| `Description` | `description` | |
+| `StartsAt` / `EndsAt`, timed event | `start.dateTime` / `end.dateTime` + `timeZone` | UTC instants, shown in `America/Montevideo`. |
+| `StartsAt` / `EndsAt`, all-day event (`IsAllDay`) | `start.date` / `end.date` (`yyyy-MM-dd`) | Stored as 00:00 UTC of each day. `EndsAt` is the day after the last one (exclusive), the same convention Google uses. |
+| `GoogleEventId` | `id` returned by Google | Set once the event exists in Google; later edits update that event. |
+| `ClientId` / `ProjectId` / `StageId` / `TaskId` | — | Only the link name travels, inside `summary`. |
+| `SyncStatus`, `SyncError`, `CreatedAt`, `UpdatedAt` | — | Kioskitos only. |
+
+### Sync status and errors
+
+Creating or editing an event saves it in Kioskitos first, even when Google fails. The outcome is
+recorded on the event:
+
+- `SyncStatus = Synced`: Google has the latest version.
+- `SyncStatus = Pending`: Google does not have it yet. Without a `GoogleEventId` the next attempt
+  creates the event; with one, it updates it.
+- `SyncError` says why the last attempt failed, and is cleared on success:
+
+| `SyncError` | Cause | What the user does |
+|---|---|---|
+| `NotConnected` | No Google Calendar connection. | Connect Google Calendar. |
+| `AuthorizationRevoked` | Refresh token expired or revoked, or DataProtection keys changed. | Connect again. |
+| `CalendarNotFound` | The "Kioskitos" calendar was deleted in Google. | See KSK-47. |
+| `GoogleUnavailable` | Network error, timeout, rate limit or Google error. | Retry later. |
+
+Pending events are retried by the user with `POST /api/events/{id}/sync`. If the event was deleted
+in Google, the next sync creates it again with a new id.
+
+Known limitation: reconnecting keeps the stored `CalendarId`, so if the "Kioskitos" calendar was
+deleted in Google, events stay in `CalendarNotFound` until KSK-47 recreates the calendar on reconnect.
+
 ## Integration tests
 
 Tests that need the database read `ConnectionStrings__Default` and are skipped

@@ -15,7 +15,7 @@ import { getToken } from "../../../../services/auth";
 import { listClients, type ClientSummary } from "../../../../services/clients";
 import { getProject, listTags, updateProject, type Project, type Tag } from "../../../../services/projects";
 
-// version changes on every load, so the form is remounted with the latest data.
+// formKey changes on every load, so the form is remounted with the latest data.
 type State =
   | { kind: "loading" }
   | {
@@ -24,7 +24,7 @@ type State =
       project: Project;
       clients: ClientSummary[];
       tags: string[];
-      version: number;
+      formKey: number;
     }
   | { kind: "notFound"; projectId: string }
   | { kind: "error"; projectId: string };
@@ -61,7 +61,7 @@ function EditProject() {
           project,
           clients,
           tags: tags.map((t) => t.name),
-          version: prev.kind === "loaded" ? prev.version + 1 : 0,
+          formKey: prev.kind === "loaded" ? prev.formKey + 1 : 0,
         }));
       })
       .catch((e) => {
@@ -82,7 +82,7 @@ function EditProject() {
     setAttempt((n) => n + 1);
   }
 
-  async function save(data: ProjectFormData) {
+  async function save(version: number, data: ProjectFormData) {
     await updateProject(id, {
       clientId: data.clientId,
       name: data.name,
@@ -92,6 +92,7 @@ function EditProject() {
       status: data.status,
       dueDate: data.dueDate,
       tags: data.tags,
+      version,
     });
     router.push(detailHref);
   }
@@ -118,7 +119,7 @@ function EditProject() {
 
       {view.kind === "loaded" && (
         <ProjectForm
-          key={view.version}
+          key={view.formKey}
           mode="edit"
           defaultValues={toProjectFormValues(view.project)}
           availableTags={view.tags}
@@ -126,7 +127,7 @@ function EditProject() {
           submitLabel="Guardar cambios"
           submittingLabel="Guardando…"
           failureMessage="No pudimos guardar los cambios. Probá de nuevo."
-          onSubmit={save}
+          onSubmit={(data) => save(view.project.version, data)}
           cancelHref={detailHref}
         />
       )}

@@ -35,8 +35,9 @@ public sealed class CreateProjectTaskServiceTests
         Guid? stageId = null,
         string name = "Wireframes",
         decimal? estimatedHours = 4,
-        string[]? tags = null) =>
-        new(projectId, stageId, name, "Home and contact", null, estimatedHours,
+        string[]? tags = null,
+        TaskPriority? priority = null) =>
+        new(projectId, stageId, name, "Home and contact", null, priority, estimatedHours,
             new DateOnly(2027, 3, 1), HasDeliverable: true, "Ask for the logo", tags ?? []);
 
     [Fact]
@@ -57,9 +58,36 @@ public sealed class CreateProjectTaskServiceTests
         Assert.Null(dto.StageId);
         Assert.Equal("Wireframes", dto.Name);
         Assert.Equal(ProjectStatus.Planning, dto.Status);
+        Assert.Equal(TaskPriority.Medium, dto.Priority);
         Assert.Equal(4, dto.EstimatedHours);
         Assert.Equal(0, dto.LoggedHours);
         Assert.True(dto.HasDeliverable);
+    }
+
+    [Fact]
+    public async Task Create_WithPriority_SavesIt()
+    {
+        var project = SavedProject();
+
+        var result = await CreateService().CreateAsync(
+            UserId, Command(project.Id, priority: TaskPriority.High), CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(TaskPriority.High, Assert.Single(_tasks.Saved).Priority);
+        Assert.Equal(TaskPriority.High, result.Task!.Priority);
+    }
+
+    [Fact]
+    public async Task Create_WithUndefinedPriority_ReturnsInvalidDataWithoutSaving()
+    {
+        var project = SavedProject();
+
+        var result = await CreateService().CreateAsync(
+            UserId, Command(project.Id, priority: (TaskPriority)42), CancellationToken.None);
+
+        Assert.Equal(CreateProjectTaskError.InvalidData, result.Error);
+        Assert.Empty(_tasks.Saved);
+        Assert.Equal(0, _tasks.SaveChangesCalls);
     }
 
     [Fact]

@@ -28,7 +28,6 @@ public sealed class CalendarEvent
     public DateTime EndsAt { get; private set; }
 
     public bool IsAllDay { get; private set; }
-    public bool IsDone { get; private set; }
 
     public Guid? ClientId { get; private set; }
     public Guid? ProjectId { get; private set; }
@@ -80,36 +79,32 @@ public sealed class CalendarEvent
             throw new ArgumentException("The event must belong to a user.", nameof(userId));
         }
 
-        if (string.IsNullOrWhiteSpace(title))
-        {
-            throw new ArgumentException("The event title is required.", nameof(title));
-        }
-
-        if (title.Trim().Length > TitleMaxLength)
-        {
-            throw new ArgumentException($"The event title cannot exceed {TitleMaxLength} characters.", nameof(title));
-        }
-
-        var normalizedDescription = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
-        if (normalizedDescription?.Length > DescriptionMaxLength)
-        {
-            throw new ArgumentException(
-                $"The event description cannot exceed {DescriptionMaxLength} characters.", nameof(description));
-        }
-
-        EnsureValidDates(startsAt, endsAt, isAllDay);
-
         Id = Guid.NewGuid();
         UserId = userId;
-        Title = title.Trim();
-        Description = normalizedDescription;
-        StartsAt = startsAt;
-        EndsAt = endsAt;
-        IsAllDay = isAllDay;
-        SetLink(link);
+        SetDetails(title, description, startsAt, endsAt, isAllDay, link);
         SyncStatus = EventSyncStatus.Pending;
         CreatedAt = DateTime.UtcNow;
         UpdatedAt = CreatedAt;
+    }
+
+    /// <summary>
+    /// Replaces the editable data, with the same rules as the constructor. The event becomes pending
+    /// until the change reaches Google Calendar; its <see cref="GoogleEventId"/> is kept so the Google
+    /// event is updated instead of created again. The caller must check that <paramref name="link"/>
+    /// points to an entity of the same user.
+    /// </summary>
+    public void Update(
+        string title,
+        string? description,
+        DateTime startsAt,
+        DateTime endsAt,
+        bool isAllDay,
+        EventLink? link)
+    {
+        SetDetails(title, description, startsAt, endsAt, isAllDay, link);
+        SyncStatus = EventSyncStatus.Pending;
+        SyncError = null;
+        UpdatedAt = DateTime.UtcNow;
     }
 
     public void MarkSynced(string googleEventId)
@@ -145,16 +140,63 @@ public sealed class CalendarEvent
     public static bool IsDateOnly(DateTime value) =>
         value.Kind == DateTimeKind.Utc && value.TimeOfDay == TimeSpan.Zero;
 
+    private void SetDetails(
+        string title, string? description, DateTime startsAt, DateTime endsAt, bool isAllDay, EventLink? link)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new ArgumentException("The event title is required.", nameof(title));
+        }
+
+        if (title.Trim().Length > TitleMaxLength)
+        {
+            throw new ArgumentException($"The event title cannot exceed {TitleMaxLength} characters.", nameof(title));
+        }
+
+        var normalizedDescription = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        if (normalizedDescription?.Length > DescriptionMaxLength)
+        {
+            throw new ArgumentException(
+                $"The event description cannot exceed {DescriptionMaxLength} characters.", nameof(description));
+        }
+
+        EnsureValidDates(startsAt, endsAt, isAllDay);
+
+        // Validated before anything changes, so an invalid link leaves the event as it was.
+        if (link is { } value)
+        {
+            EnsureValidLink(value);
+        }
+
+        Title = title.Trim();
+        Description = normalizedDescription;
+        StartsAt = startsAt;
+        EndsAt = endsAt;
+        IsAllDay = isAllDay;
+        SetLink(link);
+    }
+
+    private static void EnsureValidLink(EventLink link)
+    {
+        if (link.Id == Guid.Empty)
+        {
+            throw new ArgumentException("The linked entity id is required.", nameof(link));
+        }
+
+        if (!Enum.IsDefined(link.Type))
+        {
+            throw new ArgumentOutOfRangeException(nameof(link), link.Type, "Invalid link type.");
+        }
+    }
+
     private void SetLink(EventLink? link)
     {
+        // Clears the previous link first: changing a task link to a client must not leave both set.
+        ClientId = ProjectId = StageId = TaskId = null;
+
         if (link is not { } value)
         {
             return;
-        }
-
-        if (value.Id == Guid.Empty)
-        {
-            throw new ArgumentException("The linked entity id is required.", nameof(link));
         }
 
         // One column per kind keeps referential integrity and ON DELETE SET NULL (see KSK-34).

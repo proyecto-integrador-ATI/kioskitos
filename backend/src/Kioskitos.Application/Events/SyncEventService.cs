@@ -15,7 +15,7 @@ public sealed record SyncEventResult(EventDto? Event, SyncEventError? Error)
     public static SyncEventResult Failure(SyncEventError error) => new(null, error);
 }
 
-/// <summary>Retries creating a pending event in Google Calendar.</summary>
+/// <summary>Retries a pending event: creates it in Google Calendar, or updates it if it was edited after a sync.</summary>
 public sealed class SyncEventService(
     ICalendarEventRepository events,
     IEventLinkResolver links,

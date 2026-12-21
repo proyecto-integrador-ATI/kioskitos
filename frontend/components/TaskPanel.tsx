@@ -10,6 +10,7 @@ import { changeTaskStatus, formatHours, getTask, type ProjectTask } from "../ser
 import { ButtonLink } from "./Button";
 import { DeleteTaskButton } from "./DeleteTaskButton";
 import { EventList } from "./EventList";
+import { PriorityIndicator } from "./PriorityIndicator";
 import { Alert, LoadError, Loading } from "./Feedback";
 import { Icon } from "./Icon";
 import { StatusBadge } from "./StatusBadge";
@@ -153,6 +154,9 @@ export function TaskDetails({
           />
         </DataRow>
         {statusError && <Alert>{statusError}</Alert>}
+        <DataRow label="Prioridad">
+          <PriorityIndicator priority={task.priority} />
+        </DataRow>
         <DataRow label="Proyecto">{project.name}</DataRow>
         {stage && <DataRow label="Etapa">{stage.name}</DataRow>}
         <DataRow label="Entrega">{task.dueDate ? formatLongDate(task.dueDate) : "Sin fecha"}</DataRow>

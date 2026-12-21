@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { formatEventDates, LINK_TYPE_LABELS, linkHref, type CalendarEvent } from "../services/events";
-import { EventDoneBadge, EventSyncBadge } from "./EventSyncStatus";
+import { EventSyncBadge } from "./EventSyncStatus";
 
 type EventCardProps = {
   event: CalendarEvent;
@@ -21,12 +21,11 @@ export function EventCard({ event, showLink = true }: EventCardProps) {
       }`}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className={`min-w-0 flex-1 text-small-strong break-words text-green ${event.isDone ? "line-through" : ""}`}>
+        <h3 className="min-w-0 flex-1 text-small-strong break-words text-green">
           <Link href={`/events/${event.id}`} className="hover:underline">
             {event.title}
           </Link>
         </h3>
-        {event.isDone && <EventDoneBadge />}
         <EventSyncBadge status={event.syncStatus} />
       </div>
       <p className="text-small text-green">{formatEventDates(event)}</p>

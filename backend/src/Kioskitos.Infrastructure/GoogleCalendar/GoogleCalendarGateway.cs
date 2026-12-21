@@ -24,6 +24,8 @@ public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options)
     // The library requires a user identifier for its token store; nothing is stored here.
     private const string FlowUserId = "kioskitos";
 
+    // Every user is assumed to be in Uruguay for now (see README, "Time zone"). Supporting other
+    // countries needs a time zone per user, used here and when creating the calendar.
     private const string TimeZone = "America/Montevideo";
 
     public async Task<GoogleTokenResult?> ExchangeCodeAsync(string code, CancellationToken ct)
@@ -83,6 +85,39 @@ public sealed class GoogleCalendarGateway(IOptions<GoogleOptions> options)
                 GoogleCalendarCheckStatus.CalendarNotFound => GoogleEventInsertStatus.CalendarNotFound,
                 _ => GoogleEventInsertStatus.Unavailable
             });
+        }
+    }
+
+    public async Task<GoogleEventUpdateStatus> UpdateEventAsync(
+        string refreshToken, GoogleEventData data, CancellationToken ct)
+    {
+        try
+        {
+            using var flow = CreateFlow();
+            using var calendarService = CreateCalendarService(flow, refreshToken);
+
+            var googleEvent = ToGoogleEvent(data);
+            // An event deleted in Google stays "cancelled" (in its trash) for a while: confirming it
+            // brings it back, instead of updating an event the user cannot see.
+            googleEvent.Status = "confirmed";
+
+            // Update (PUT) rather than patch: patch merges nested objects, so switching between an
+            // all-day and a timed event would leave both a date and a dateTime in start and end.
+            await calendarService.Events
+                .Update(googleEvent, data.CalendarId, data.EventId)
+                .ExecuteAsync(ct);
+
+            return GoogleEventUpdateStatus.Updated;
+        }
+        catch (Exception ex) when (ClassifyFailure(ex, ct) is { } failure)
+        {
+            // 404/410 here means the event (or its calendar) is gone, which the caller handles as NotFound.
+            return failure switch
+            {
+                GoogleCalendarCheckStatus.CalendarNotFound => GoogleEventUpdateStatus.NotFound,
+                GoogleCalendarCheckStatus.AuthorizationRevoked => GoogleEventUpdateStatus.AuthorizationRevoked,
+                _ => GoogleEventUpdateStatus.Unavailable
+            };
         }
     }
 
