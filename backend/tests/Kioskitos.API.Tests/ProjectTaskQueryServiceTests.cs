@@ -173,6 +173,37 @@ public sealed class ProjectTaskQueryServiceTests
     }
 
     [Fact]
+    public async Task GetById_ReturnsPastAndUpcomingBlocksSortedByStart()
+    {
+        var project = SavedProject();
+        var task = await SavedTaskAsync(project.Stages.Single(), "Wireframes");
+        var monday = new DateTime(2026, 12, 21, 13, 0, 0, DateTimeKind.Utc);
+        var later = task.Plan(new TimeSlot(monday.AddDays(7), monday.AddDays(7).AddHours(2), false));
+        var allDay = task.Plan(new TimeSlot(monday.Date.AddDays(2), monday.Date.AddDays(3), true));
+        var earlier = task.Plan(new TimeSlot(monday, monday.AddHours(1), false));
+
+        var dto = await _service.GetByIdAsync(UserId, project.Id, task.Id, CancellationToken.None);
+
+        Assert.NotNull(dto);
+        Assert.Equal([earlier.Id, allDay.Id, later.Id], dto.Plannings.Select(p => p.Id));
+        Assert.Equal(
+            new TaskPlanningDto(allDay.Id, monday.Date.AddDays(2), monday.Date.AddDays(3), true),
+            dto.Plannings[1]);
+    }
+
+    [Fact]
+    public async Task GetById_NeverPlanned_HasNoBlocks()
+    {
+        var project = SavedProject();
+        var task = await SavedTaskAsync(project.Stages.Single(), "Wireframes");
+
+        var dto = await _service.GetByIdAsync(UserId, project.Id, task.Id, CancellationToken.None);
+
+        Assert.NotNull(dto);
+        Assert.Empty(dto.Plannings);
+    }
+
+    [Fact]
     public async Task GetById_OfAnotherUser_ReturnsNull()
     {
         var project = SavedProject(OtherUserId);

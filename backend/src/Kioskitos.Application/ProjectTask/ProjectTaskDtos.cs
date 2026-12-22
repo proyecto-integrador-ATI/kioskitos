@@ -3,7 +3,10 @@ using Kioskitos.Domain.Entities;
 
 namespace Kioskitos.Application.ProjectTasks;
 
-/// <summary>A task. StageId is null when the task is in the generic stage, which is never exposed.</summary>
+/// <summary>
+/// A task. StageId is null when the task is in the generic stage, which is never exposed.
+/// Plannings are its blocks of time, past and upcoming, ordered by start; empty if never planned.
+/// </summary>
 public sealed record ProjectTaskDto(
     Guid Id,
     Guid ProjectId,
@@ -19,7 +22,8 @@ public sealed record ProjectTaskDto(
     DateOnly? DueDate,
     bool HasDeliverable,
     string? Comments,
-    IReadOnlyList<TagDto> Tags);
+    IReadOnlyList<TagDto> Tags,
+    IReadOnlyList<TaskPlanningDto> Plannings);
 
 /// <summary>Task row of a list: no long texts. StageId is null for the generic stage.</summary>
 public sealed record ProjectTaskSummaryDto(
@@ -74,7 +78,12 @@ internal static class ProjectTaskMappings
         task.DueDate,
         task.HasDeliverable,
         task.Comments,
-        task.ToTagDtos());
+        task.ToTagDtos(),
+        task.Plannings
+            .OrderBy(p => p.Slot.StartsAt)
+            .ThenBy(p => p.Slot.EndsAt)
+            .Select(p => p.ToDto())
+            .ToList());
 
     private static IReadOnlyList<TagDto> ToTagDtos(this ProjectTask task) => task.Tags
         .Select(tt => new TagDto(tt.Tag.Id, tt.Tag.Name))

@@ -106,6 +106,25 @@ public sealed class ProjectTasksEndpointTests : IClassFixture<KioskitosWebApplic
         Assert.Equal(stage.Id, json.GetProperty("stageId").GetGuid());
         Assert.Equal("Home and contact", json.GetProperty("description").GetString());
         Assert.Equal("Ask for the logo", json.GetProperty("comments").GetString());
+        Assert.Empty(json.GetProperty("plannings").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task GetById_ReturnsThePlannedBlocks()
+    {
+        var project = SeedProject(_user.Id);
+        var task = await SeedTaskAsync(project.Stages.Single(), "Wireframes", ProjectStatus.Planning);
+        var start = new DateTime(2026, 12, 23, 13, 0, 0, DateTimeKind.Utc);
+        var planning = task.Plan(new TimeSlot(start, start.AddHours(2), false));
+
+        var json = await CreateClient(_user)
+            .GetFromJsonAsync<JsonElement>($"/api/projects/{project.Id}/tasks/{task.Id}");
+
+        var block = Assert.Single(json.GetProperty("plannings").EnumerateArray());
+        Assert.Equal(planning.Id, block.GetProperty("id").GetGuid());
+        Assert.Equal("2026-12-23T13:00:00Z", block.GetProperty("startsAt").GetString());
+        Assert.Equal("2026-12-23T15:00:00Z", block.GetProperty("endsAt").GetString());
+        Assert.False(block.GetProperty("isAllDay").GetBoolean());
     }
 
     [Fact]
