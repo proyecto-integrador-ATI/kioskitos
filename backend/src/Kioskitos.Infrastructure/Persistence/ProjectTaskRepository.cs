@@ -10,11 +10,13 @@ public sealed class ProjectTaskRepository(AppDbContext db) : IProjectTaskReposit
     public async Task AddAsync(ProjectTask task, CancellationToken ct) =>
         await db.Tasks.AddAsync(task, ct);
 
+    // A single task comes whole, with its planned blocks: they are part of it, and moving or
+    // removing one needs it loaded. Lists leave them out.
     public Task<ProjectTask?> GetByIdAsync(Guid userId, Guid taskId, CancellationToken ct) =>
-        OwnedBy(userId).FirstOrDefaultAsync(t => t.Id == taskId, ct);
+        OwnedBy(userId).Include(t => t.Plannings).FirstOrDefaultAsync(t => t.Id == taskId, ct);
 
     public Task<ProjectTask?> FindForUpdateAsync(Guid userId, Guid taskId, CancellationToken ct) =>
-        OwnedBy(userId, tracked: true).FirstOrDefaultAsync(t => t.Id == taskId, ct);
+        OwnedBy(userId, tracked: true).Include(t => t.Plannings).FirstOrDefaultAsync(t => t.Id == taskId, ct);
 
     public async Task<IReadOnlyList<ProjectTask>> ListByProjectAsync(
         Guid userId, Guid projectId, ProjectStatus? status, CancellationToken ct) =>

@@ -74,7 +74,9 @@ internal static class ProjectTaskMappings
 }
 /// <summary>
 /// A task of any of the user's projects, with the names needed to show it outside its project.
-/// StageId and StageName are null for the generic stage. The planned slot is in UTC.
+/// StageId and StageName are null for the generic stage. In the calendar there is one per planned
+/// block, so a task can come several times; PlannedStart and PlannedEnd are that block, in UTC.
+/// In the unplanned list they are null.
 /// </summary>
 public sealed record UserTaskDto(
     Guid Id,

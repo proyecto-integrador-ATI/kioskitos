@@ -115,7 +115,7 @@ public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory fac
                 db.Tags.Add(print);
                 tracked.Update(development.Id, "Landing", null, ProjectStatus.InProgress, TaskPriority.High, 3, null, true, null);
                 tracked.ReplaceTags([keptWeb, print]);
-                tracked.Plan(PlannedStart, PlannedStart.AddHours(2));
+                tracked.Plan(new TimeSlot(PlannedStart, PlannedStart.AddHours(2), false));
                 await repository.SaveChangesAsync(CancellationToken.None);
             }
 
@@ -129,9 +129,10 @@ public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory fac
                 Assert.Equal("Landing", saved.Name);
                 Assert.Equal(ProjectStatus.InProgress, saved.Status);
                 Assert.Equal(TaskPriority.High, saved.Priority);
-                Assert.Equal(PlannedStart, saved.PlannedStart);
-                Assert.Equal(DateTimeKind.Utc, saved.PlannedStart!.Value.Kind);
-                Assert.Equal(PlannedStart.AddHours(2), saved.PlannedEnd);
+                var planning = Assert.Single(saved.Plannings);
+                Assert.Equal(task.Id, planning.TaskId);
+                Assert.Equal(new TimeSlot(PlannedStart, PlannedStart.AddHours(2), false), planning.Slot);
+                Assert.Equal(DateTimeKind.Utc, planning.Slot.StartsAt.Kind);
                 Assert.Equal(["Print", "Web"], saved.Tags.Select(tt => tt.Tag.Name).Order());
             }
         }
@@ -144,7 +145,7 @@ public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory fac
     }
 
     [RequiresDatabaseFact]
-    public async Task Remove_DeletesTaskAndTagLinksButKeepsTagsAndUnlinksEvents()
+    public async Task Remove_DeletesTaskTagLinksAndPlanningsButKeepsTagsAndUnlinksEvents()
     {
         var user = new User($"sub-{Guid.NewGuid()}", "tasks-delete@example.com", "Db User");
         var client = new Client(user.Id, "Acme", null, null);
@@ -154,6 +155,7 @@ public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory fac
         var task = new ProjectTask(project.Stages.Single().Id, "Wireframes", null, null, null, false, null);
         task.AddTag(web);
         var start = new DateTime(2027, 1, 10, 13, 0, 0, DateTimeKind.Utc);
+        var planning = task.Plan(new TimeSlot(start, start.AddHours(2), false));
         var calendarEvent = new CalendarEvent(
             user.Id, "Entrega", null, start, start.AddHours(1), false, new EventLink(EventLinkType.Task, task.Id));
 
@@ -186,10 +188,70 @@ public sealed class ProjectTasksDatabaseTests(KioskitosWebApplicationFactory fac
 
                 Assert.False(await db.Tasks.AnyAsync(t => t.Id == task.Id));
                 Assert.False(await db.TaskTags.AnyAsync(tt => tt.TaskId == task.Id));
+                Assert.False(await db.TaskPlannings.AnyAsync(p => p.Id == planning.Id));
                 Assert.True(await db.Tags.AnyAsync(t => t.Id == web.Id));
 
                 var unlinked = await db.Events.SingleAsync(e => e.Id == calendarEvent.Id);
                 Assert.Null(unlinked.TaskId);
+            }
+        }
+        finally
+        {
+            using var cleanupScope = factory.Services.CreateScope();
+            await cleanupScope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    [RequiresDatabaseFact]
+    public async Task Plannings_AddMoveAndRemove_ArePersistedWithTheTask()
+    {
+        var user = new User($"sub-{Guid.NewGuid()}", "tasks-plannings@example.com", "Db User");
+        var client = new Client(user.Id, "Acme", null, null);
+        client.AddContact("Ana", "ana@acme.com", "099123456");
+        var project = new Project(user.Id, client.Id, "App", null, null, null, false, null);
+        var task = new ProjectTask(project.Stages.Single().Id, "Wireframes", null, null, null, false, null);
+        var day = new DateTime(2027, 1, 11, 0, 0, 0, DateTimeKind.Utc);
+        var moved = task.Plan(new TimeSlot(PlannedStart, PlannedStart.AddHours(2), false));
+        var removed = task.Plan(new TimeSlot(PlannedStart.AddDays(1), PlannedStart.AddDays(1).AddHours(1), false));
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(user);
+            db.Clients.Add(client);
+            db.Projects.Add(project);
+            db.Tasks.Add(task);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            TaskPlanning added;
+            using (var scope = factory.Services.CreateScope())
+            {
+                var repository = new ProjectTaskRepository(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+                var tracked = await repository.FindForUpdateAsync(user.Id, task.Id, CancellationToken.None);
+                Assert.NotNull(tracked);
+                Assert.Equal(2, tracked.Plannings.Count);
+
+                tracked.Reschedule(moved.Id, new TimeSlot(day, day.AddDays(2), true));
+                tracked.RemovePlanning(removed.Id);
+                added = tracked.Plan(new TimeSlot(PlannedStart.AddDays(7), PlannedStart.AddDays(7).AddHours(3), false));
+                await repository.SaveChangesAsync(CancellationToken.None);
+            }
+
+            using (var scope = factory.Services.CreateScope())
+            {
+                var repository = new ProjectTaskRepository(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+                var saved = await repository.GetByIdAsync(user.Id, task.Id, CancellationToken.None);
+
+                Assert.NotNull(saved);
+                Assert.Equal(new[] { moved.Id, added.Id }.Order(), saved.Plannings.Select(p => p.Id).Order());
+                Assert.Equal(new TimeSlot(day, day.AddDays(2), true), saved.FindPlanning(moved.Id)!.Slot);
+                Assert.Equal(
+                    new TimeSlot(PlannedStart.AddDays(7), PlannedStart.AddDays(7).AddHours(3), false),
+                    saved.FindPlanning(added.Id)!.Slot);
             }
         }
         finally

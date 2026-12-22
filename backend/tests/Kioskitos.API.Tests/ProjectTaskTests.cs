@@ -103,9 +103,7 @@ public sealed class ProjectTaskTests
         var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
 
         Assert.Equal(TaskPriority.Medium, task.Priority);
-        Assert.False(task.IsPlanned);
-        Assert.Null(task.PlannedStart);
-        Assert.Null(task.PlannedEnd);
+        Assert.Empty(task.Plannings);
     }
 
     [Fact]
@@ -133,90 +131,13 @@ public sealed class ProjectTaskTests
         Assert.Equal(TaskPriority.Medium, task.Priority);
     }
 
-    [Fact]
-    public void Plan_SetsSlotAndTouchesUpdatedAt()
-    {
-        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
-        var createdAt = task.CreatedAt;
-        var start = new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
-
-        task.Plan(start, start.AddHours(2));
-
-        Assert.True(task.IsPlanned);
-        Assert.Equal(start, task.PlannedStart);
-        Assert.Equal(start.AddHours(2), task.PlannedEnd);
-        Assert.True(task.UpdatedAt >= createdAt);
-    }
-
-    [Fact]
-    public void Plan_WhenAlreadyPlanned_MovesTheSlot()
-    {
-        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
-        var start = new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
-        task.Plan(start, start.AddHours(1));
-
-        task.Plan(start.AddDays(1), start.AddDays(1).AddHours(3));
-
-        Assert.Equal(start.AddDays(1), task.PlannedStart);
-        Assert.Equal(start.AddDays(1).AddHours(3), task.PlannedEnd);
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-30)]
-    public void Plan_WhenEndIsNotAfterStart_ThrowsAndKeepsUnplanned(int minutes)
-    {
-        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
-        var start = new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
-
-        Assert.Throws<ArgumentException>(() => task.Plan(start, start.AddMinutes(minutes)));
-        Assert.False(task.IsPlanned);
-    }
-
-    [Theory]
-    [InlineData(DateTimeKind.Local)]
-    [InlineData(DateTimeKind.Unspecified)]
-    public void Plan_WithNonUtcDates_Throws(DateTimeKind kind)
-    {
-        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
-        var start = new DateTime(2026, 12, 14, 9, 0, 0, kind);
-
-        Assert.Throws<ArgumentException>(() => task.Plan(start, start.AddHours(1)));
-        Assert.False(task.IsPlanned);
-    }
-
-    [Fact]
-    public void Unplan_ClearsSlot()
-    {
-        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
-        var start = new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
-        task.Plan(start, start.AddHours(1));
-
-        task.Unplan();
-
-        Assert.False(task.IsPlanned);
-        Assert.Null(task.PlannedStart);
-        Assert.Null(task.PlannedEnd);
-    }
-
-    [Fact]
-    public void Unplan_WhenUnplanned_DoesNotTouchUpdatedAt()
-    {
-        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
-        var updatedAt = task.UpdatedAt;
-
-        task.Unplan();
-
-        Assert.Equal(updatedAt, task.UpdatedAt);
-    }
-
     private static readonly DateTime BlockStart = new(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
 
     private static TimeSlot Hours(int fromHour, int hours) =>
         new(BlockStart.AddHours(fromHour), BlockStart.AddHours(fromHour + hours), false);
 
     [Fact]
-    public void PlanSlot_AddsBlockLinkedToTheTask()
+    public void Plan_AddsBlockLinkedToTheTask()
     {
         var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
         var createdAt = task.CreatedAt;
@@ -231,7 +152,7 @@ public sealed class ProjectTaskTests
     }
 
     [Fact]
-    public void PlanSlot_Twice_KeepsBothBlocks()
+    public void Plan_Twice_KeepsBothBlocks()
     {
         var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
 
@@ -245,7 +166,7 @@ public sealed class ProjectTaskTests
     }
 
     [Fact]
-    public void PlanSlot_DoesNotChangeStatusNorDueDate()
+    public void Plan_DoesNotChangeStatusNorDueDate()
     {
         var dueDate = new DateOnly(2027, 1, 10);
         var task = new ProjectTask(StageId, "Wireframes", null, null, dueDate, false, null, ProjectStatus.InProgress);
@@ -257,7 +178,7 @@ public sealed class ProjectTaskTests
     }
 
     [Fact]
-    public void PlanSlot_WithoutSlot_Throws()
+    public void Plan_WithoutSlot_Throws()
     {
         var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
 

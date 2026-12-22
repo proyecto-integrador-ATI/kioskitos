@@ -31,14 +31,6 @@ public sealed class ProjectTask
     public bool HasDeliverable { get; private set; }
     public string? Comments { get; private set; }
 
-    /// <summary>Start of the slot the task is planned in, in UTC. Null while the task is unplanned.</summary>
-    public DateTime? PlannedStart { get; private set; }
-
-    /// <summary>End of the planned slot, in UTC, after <see cref="PlannedStart"/>. Set together with it.</summary>
-    public DateTime? PlannedEnd { get; private set; }
-
-    public bool IsPlanned => PlannedStart is not null;
-
     public IReadOnlyCollection<ProjectTaskTag> Tags => _tags.AsReadOnly();
 
     /// <summary>The blocks of time the task is planned in, in no particular order.</summary>
@@ -140,38 +132,6 @@ public sealed class ProjectTask
         EnsureValidStatus(status);
 
         Status = status;
-        Touch();
-    }
-
-    /// <summary>Places the task in a time slot. Planning an already planned task moves it.</summary>
-    public void Plan(DateTime start, DateTime end)
-    {
-        // UTC only, like events, so the calendar can compare tasks and events without guessing time zones.
-        if (start.Kind != DateTimeKind.Utc || end.Kind != DateTimeKind.Utc)
-        {
-            throw new ArgumentException("The planned slot must be in UTC.");
-        }
-
-        if (end <= start)
-        {
-            throw new ArgumentException("The planned slot must end after it starts.", nameof(end));
-        }
-
-        PlannedStart = start;
-        PlannedEnd = end;
-        Touch();
-    }
-
-    /// <summary>Takes the task out of the calendar. Unplanning an unplanned task does nothing.</summary>
-    public void Unplan()
-    {
-        if (!IsPlanned)
-        {
-            return;
-        }
-
-        PlannedStart = null;
-        PlannedEnd = null;
         Touch();
     }
 

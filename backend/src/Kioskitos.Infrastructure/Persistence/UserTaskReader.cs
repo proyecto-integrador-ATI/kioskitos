@@ -22,31 +22,46 @@ public sealed class UserTaskReader(AppDbContext db) : IUserTaskReader
 
         if (filter.UnplannedOnly)
         {
-            rows = rows.Where(r =>
-                r.task.PlannedStart == null
-                && !ClosedStatuses.Contains(r.task.Status)
-                && !ClosedStatuses.Contains(r.project.Status));
-        }
-        else
-        {
-            // Overlap with [From, To): a task that started before the window but ends inside it counts.
-            rows = rows.Where(r => r.task.PlannedStart < filter.To && r.task.PlannedEnd > filter.From);
+            return await rows
+                .Where(r =>
+                    !db.TaskPlannings.Any(p => p.TaskId == r.task.Id)
+                    && !ClosedStatuses.Contains(r.task.Status)
+                    && !ClosedStatuses.Contains(r.project.Status))
+                .Select(r => new UserTaskDto(
+                    r.task.Id,
+                    r.task.Name,
+                    r.project.Id,
+                    r.project.Name,
+                    r.client.Name,
+                    r.stage.IsGeneric ? null : r.stage.Id,
+                    r.stage.IsGeneric ? null : r.stage.StageName!.Name,
+                    r.task.Status,
+                    r.task.Priority,
+                    r.task.DueDate,
+                    null,
+                    null))
+                .ToListAsync(ct);
         }
 
-        return await rows
-            .Select(r => new UserTaskDto(
-                r.task.Id,
-                r.task.Name,
-                r.project.Id,
-                r.project.Name,
-                r.client.Name,
-                r.stage.IsGeneric ? null : r.stage.Id,
-                r.stage.IsGeneric ? null : r.stage.StageName!.Name,
-                r.task.Status,
-                r.task.Priority,
-                r.task.DueDate,
-                r.task.PlannedStart,
-                r.task.PlannedEnd))
+        // One row per planned block: a task planned on several days shows up once for each.
+        // Overlap with [From, To): a block that started before the window but ends inside it counts.
+        return await (
+                from r in rows
+                join planning in db.TaskPlannings on r.task.Id equals planning.TaskId
+                where planning.Slot.StartsAt < filter.To && planning.Slot.EndsAt > filter.From
+                select new UserTaskDto(
+                    r.task.Id,
+                    r.task.Name,
+                    r.project.Id,
+                    r.project.Name,
+                    r.client.Name,
+                    r.stage.IsGeneric ? null : r.stage.Id,
+                    r.stage.IsGeneric ? null : r.stage.StageName!.Name,
+                    r.task.Status,
+                    r.task.Priority,
+                    r.task.DueDate,
+                    planning.Slot.StartsAt,
+                    planning.Slot.EndsAt))
             .ToListAsync(ct);
     }
 }

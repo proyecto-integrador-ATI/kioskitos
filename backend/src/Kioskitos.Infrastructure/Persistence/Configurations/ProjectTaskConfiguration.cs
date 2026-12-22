@@ -10,10 +10,7 @@ public sealed class ProjectTaskConfiguration : IEntityTypeConfiguration<ProjectT
 
     public void Configure(EntityTypeBuilder<ProjectTask> builder)
     {
-        // A planned slot has both ends and a positive length; an unplanned task has neither.
-        builder.ToTable("tasks", t => t.HasCheckConstraint(
-            "CK_tasks_planned_slot",
-            "(\"PlannedStart\" IS NULL AND \"PlannedEnd\" IS NULL) OR \"PlannedEnd\" > \"PlannedStart\""));
+        builder.ToTable("tasks");
 
         builder.HasKey(t => t.Id);
         builder.Property(t => t.Id).ValueGeneratedNever();
@@ -49,8 +46,12 @@ public sealed class ProjectTaskConfiguration : IEntityTypeConfiguration<ProjectT
 
         builder.Navigation(t => t.Tags).UsePropertyAccessMode(PropertyAccessMode.Field);
 
-        // Not persisted yet: the task_plannings table and its migration replace PlannedStart and
-        // PlannedEnd in the next step. Without this, EF would map TaskPlanning by convention.
-        builder.Ignore(t => t.Plannings);
+        // Deleting a task deletes its planned blocks: they make no sense without it.
+        builder.HasMany(t => t.Plannings)
+            .WithOne()
+            .HasForeignKey(p => p.TaskId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Navigation(t => t.Plannings).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

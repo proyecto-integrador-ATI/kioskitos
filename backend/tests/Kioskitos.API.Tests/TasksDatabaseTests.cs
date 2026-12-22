@@ -63,6 +63,31 @@ public sealed class TasksDatabaseTests(KioskitosWebApplicationFactory factory)
     }
 
     [RequiresDatabaseFact]
+    public async Task ListPlanned_TaskWithSeveralBlocks_ComesOncePerBlockInTheWindow()
+    {
+        var seed = new Seed();
+        var task = seed.AddTask(seed.Design, "Varios días", WeekStart.AddDays(1), hours: 2);
+        var allDay = WeekStart.Date.AddDays(3);
+        task.Plan(new TimeSlot(allDay, allDay.AddDays(1), true));
+        task.Plan(new TimeSlot(WeekEnd.AddDays(1), WeekEnd.AddDays(1).AddHours(1), false)); // next week
+        await seed.SaveAsync(factory);
+
+        try
+        {
+            var found = await ReadAsync(seed.User.Id, UserTaskFilter.PlannedBetween(WeekStart, WeekEnd));
+
+            Assert.All(found, t => Assert.Equal(task.Id, t.Id));
+            Assert.Equal(
+                new DateTime?[] { WeekStart.AddDays(1), allDay }.Order(),
+                found.Select(t => t.PlannedStart).Order());
+        }
+        finally
+        {
+            await seed.CleanUpAsync(factory);
+        }
+    }
+
+    [RequiresDatabaseFact]
     public async Task ListUnplanned_ReturnsOnlyPendingTasksOfOpenProjects()
     {
         var seed = new Seed();
@@ -137,7 +162,7 @@ public sealed class TasksDatabaseTests(KioskitosWebApplicationFactory factory)
             var task = new ProjectTask(stage.Id, name, null, null, null, false, null, status, TaskPriority.High);
             if (start is { } s)
             {
-                task.Plan(s, s.AddHours(hours));
+                task.Plan(new TimeSlot(s, s.AddHours(hours), false));
             }
 
             _tasks.Add(task);
