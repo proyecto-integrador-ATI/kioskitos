@@ -6,9 +6,11 @@ import {
   weekRowLayout,
   type CalendarItem,
 } from "../services/calendar";
+import type { CalendarEvent } from "../services/events";
 import type { UserTask } from "../services/tasks";
 import { CalendarEventBlock } from "./CalendarEventBlock";
 import { CalendarTaskBlock } from "./CalendarTaskBlock";
+import { allowTaskDrop, droppedTaskKey } from "./calendarDrop";
 
 /** Lines of items a cell shows before "+N más" (Figma CalendarMonthCell). */
 const VISIBLE_LANES = 2;
@@ -27,6 +29,12 @@ type CalendarMonthGridProps = {
   onOpenTask: (task: UserTask) => void;
   /** "+N más": opens that day in the week view. */
   onShowDay: (day: Date) => void;
+  /** Opens an event's summary; without it event blocks link to the event page. */
+  onOpenEvent?: (event: CalendarEvent) => void;
+  /** A click on an empty part of a day of the month: the month has no times, so the whole day. */
+  onSelectDay?: (day: Date) => void;
+  /** A task from "Tareas por planificar" dropped on a day of the month ("projectId:taskId"). */
+  onDropTask?: (taskKey: string, day: Date) => void;
 };
 
 /**
@@ -38,7 +46,17 @@ type CalendarMonthGridProps = {
  * so they can sit in the week's grid. The bars of a week are a separate list, and their names
  * carry their dates.
  */
-export function CalendarMonthGrid({ days, month, items, now, onOpenTask, onShowDay }: CalendarMonthGridProps) {
+export function CalendarMonthGrid({
+  days,
+  month,
+  items,
+  now,
+  onOpenTask,
+  onShowDay,
+  onOpenEvent,
+  onSelectDay,
+  onDropTask,
+}: CalendarMonthGridProps) {
   const weeks = Array.from({ length: days.length / 7 }, (_, i) => days.slice(i * 7, i * 7 + 7));
   const inMonth = (day: Date) => day.getMonth() === month.getMonth();
 
@@ -46,7 +64,12 @@ export function CalendarMonthGrid({ days, month, items, now, onOpenTask, onShowD
     item.kind === "task" ? (
       <CalendarTaskBlock task={item.task} format="compact" onOpen={() => onOpenTask(item.task)} className={className} />
     ) : (
-      <CalendarEventBlock event={item.event} format="compact" className={className} />
+      <CalendarEventBlock
+        event={item.event}
+        format="compact"
+        onOpen={onOpenEvent && (() => onOpenEvent(item.event))}
+        className={className}
+      />
     );
 
   return (
@@ -77,10 +100,23 @@ export function CalendarMonthGrid({ days, month, items, now, onOpenTask, onShowD
                   aria-label={longDayLabel(day)}
                   aria-current={today ? "date" : undefined}
                   className="contents"
+                  // Drops on the cell or on its items bubble up here (display: contents keeps events).
+                  onDragOver={shown && onDropTask ? allowTaskDrop : undefined}
+                  onDrop={
+                    shown && onDropTask
+                      ? (e) => {
+                          const key = droppedTaskKey(e);
+                          if (key) onDropTask(key, day);
+                        }
+                      : undefined
+                  }
                 >
-                  {/* The cell itself: border and background behind its column of lanes. */}
+                  {/* The cell itself: border and background behind its column of lanes. A click
+                      on it adds to that day (mouse shortcut; keyboard users have the button). */}
                   <div
                     aria-hidden="true"
+                    data-day={dayKey(day)}
+                    onClick={shown && onSelectDay ? () => onSelectDay(day) : undefined}
                     className={`border-t border-line ${column > 0 ? "border-l" : ""} ${shown ? "bg-white" : "bg-ash"}`}
                     style={{ gridColumn: column + 1, gridRow: "1 / -1" }}
                   />

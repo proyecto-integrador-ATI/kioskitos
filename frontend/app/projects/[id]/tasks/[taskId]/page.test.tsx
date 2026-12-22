@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -48,6 +48,7 @@ const TASK = {
   dueDate: "2027-03-01",
   hasDeliverable: true,
   comments: "Ask for the logo",
+  plannings: [],
   tags: [{ id: "g1", name: "Web" }],
 };
 
@@ -178,5 +179,115 @@ describe("TaskPage", () => {
     render(<TaskPage />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("La tarea no existe.");
+  });
+
+  describe("planning", () => {
+    const PAST = { id: "b1", startsAt: "2020-01-10T13:00:00Z", endsAt: "2020-01-10T15:00:00Z", isAllDay: false };
+    const UPCOMING = { id: "b2", startsAt: "2099-03-02T00:00:00Z", endsAt: "2099-03-03T00:00:00Z", isAllDay: true };
+
+    /** Answers like `answer`, plus the plannings endpoints: `plan` decides the result of a write. */
+    function serveWith(plannings: unknown[], plan: () => Promise<unknown> = () => Promise.resolve({})) {
+      apiFetch.mockImplementation((path: string) =>
+        path.startsWith("/api/events")
+          ? Promise.resolve([])
+          : path.includes("/plannings")
+            ? plan()
+            : path.includes("/tasks/")
+              ? Promise.resolve({ ...TASK, plannings })
+              : Promise.resolve(PROJECT),
+      );
+    }
+
+    const writes = () =>
+      apiFetch.mock.calls
+        .filter(([path]) => (path as string).includes("/plannings"))
+        .map(([path, init]) => [path, init.method, JSON.parse(init.body)]);
+
+    const taskLoads = () => apiFetch.mock.calls.filter(([path]) => path === "/api/projects/p1/tasks/t1").length;
+
+    it("lists the blocks and says the task is to plan when it only has past ones", async () => {
+      serveWith([PAST]);
+      render(<TaskPage />);
+
+      const section = within(await screen.findByRole("region", { name: "Planificación" }));
+      expect(section.getByText("Por planificar")).toBeInTheDocument();
+      expect(section.getByRole("button", { name: /^Mover el bloque del/ })).toBeInTheDocument();
+      expect(section.getByRole("button", { name: /^Quitar el bloque del/ })).toBeInTheDocument();
+    });
+
+    it("does not say the task is to plan when it has a block from today on", async () => {
+      serveWith([PAST, UPCOMING]);
+      render(<TaskPage />);
+
+      const section = within(await screen.findByRole("region", { name: "Planificación" }));
+      expect(section.queryByText("Por planificar")).not.toBeInTheDocument();
+      expect(section.getAllByRole("listitem")).toHaveLength(2);
+      expect(section.getByText(/2 mar 2099 · Todo el día/)).toBeInTheDocument();
+    });
+
+    it("plans the task for a whole day and reloads it", async () => {
+      serveWith([]);
+      render(<TaskPage />);
+      await userEvent.click(await screen.findByRole("button", { name: "Planificar" }));
+
+      const dialog = screen.getByRole("dialog", { name: "Planificar tarea" });
+      expect(within(dialog).getByText("Wireframes")).toBeInTheDocument();
+      fireEvent.change(within(dialog).getByLabelText("Fecha"), { target: { value: "2027-02-20" } });
+      await userEvent.clear(within(dialog).getByLabelText("Hora de inicio (opcional)"));
+      await userEvent.clear(within(dialog).getByLabelText("Hora de fin (opcional)"));
+      const loads = taskLoads();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Planificar" }));
+
+      expect(writes()).toEqual([
+        [
+          "/api/projects/p1/tasks/t1/plannings",
+          "POST",
+          { isAllDay: true, startsAt: "2027-02-20T00:00:00Z", endsAt: "2027-02-21T00:00:00Z" },
+        ],
+      ]);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(taskLoads()).toBeGreaterThan(loads);
+    });
+
+    it("keeps what was typed when the end is not after the start, or only one time is set", async () => {
+      serveWith([]);
+      render(<TaskPage />);
+      await userEvent.click(await screen.findByRole("button", { name: "Planificar" }));
+      const dialog = within(screen.getByRole("dialog", { name: "Planificar tarea" }));
+      const start = dialog.getByLabelText("Hora de inicio (opcional)");
+      const end = dialog.getByLabelText("Hora de fin (opcional)");
+
+      await userEvent.clear(start);
+      await userEvent.type(start, "10:00");
+      await userEvent.clear(end);
+      await userEvent.type(end, "09:30");
+      await userEvent.click(dialog.getByRole("button", { name: "Planificar" }));
+
+      expect(await dialog.findByText("La hora de fin tiene que ser posterior a la de inicio.")).toBeInTheDocument();
+      expect(start).toHaveValue("10:00");
+      expect(end).toHaveValue("09:30");
+
+      await userEvent.clear(end);
+      await userEvent.click(dialog.getByRole("button", { name: "Planificar" }));
+
+      expect(await dialog.findByText(/Elegí la hora de fin, o borrá la de inicio/)).toBeInTheDocument();
+      expect(writes()).toEqual([]);
+    });
+
+    it("shows the server error, keeps the data and lets the user cancel", async () => {
+      serveWith([], () => Promise.reject(new ApiError(404, { errorCode: "task_not_found" } as never)));
+      render(<TaskPage />);
+      await userEvent.click(await screen.findByRole("button", { name: "Planificar" }));
+      const dialog = within(screen.getByRole("dialog", { name: "Planificar tarea" }));
+      fireEvent.change(dialog.getByLabelText("Fecha"), { target: { value: "2027-02-20" } });
+
+      await userEvent.click(dialog.getByRole("button", { name: "Planificar" }));
+
+      expect(await dialog.findByText("La tarea ya no existe. Actualizamos tu lista.")).toBeInTheDocument();
+      expect(dialog.getByLabelText("Fecha")).toHaveValue("2027-02-20");
+
+      await userEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 });

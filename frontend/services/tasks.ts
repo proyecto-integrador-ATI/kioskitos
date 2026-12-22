@@ -1,6 +1,7 @@
 import { apiFetch } from "./api";
 import { ApiError } from "./apiError";
 import { getToken } from "./auth";
+import type { TaskPlanning } from "./plannings";
 import type { ProjectStatus, Tag } from "./projects";
 import { SESSION_EXPIRED_MESSAGE } from "./session";
 
@@ -32,6 +33,8 @@ export type ProjectTask = {
   hasDeliverable: boolean;
   comments: string | null;
   tags: Tag[];
+  /** Its planning blocks, past and upcoming, by start. */
+  plannings: TaskPlanning[];
 };
 
 /** Task row of a list: no long texts. */
@@ -124,7 +127,11 @@ export function taskSummary(task: Pick<ProjectTask, "estimatedHours" | "hasDeliv
 /** Finished and discarded tasks are no longer pending. */
 export const isPending = (task: Pick<ProjectTask, "status">) =>
   task.status !== "Finished" && task.status !== "Discarded";
-/** A task of any of the user's projects, as the planning screen shows it (GET /api/tasks). */
+
+/**
+ * A task of any of the user's projects, as the planning screen shows it (GET /api/tasks). In the
+ * calendar each item is one planning block, so a task planned on two days comes twice.
+ */
 export type UserTask = {
   id: string;
   name: string;
@@ -136,12 +143,18 @@ export type UserTask = {
   status: ProjectStatus;
   priority: TaskPriority;
   dueDate: string | null; // "YYYY-MM-DD"
-  plannedStart: string | null; // UTC instant, e.g. "2026-12-16T12:00:00Z"
+  /** The block's start and end, UTC instants (e.g. "2026-12-16T12:00:00Z"); null in the lists. */
+  plannedStart: string | null;
   plannedEnd: string | null;
+  /** The block shown; null in the lists. */
+  planningId: string | null;
+  /** All-day block: from 00:00 UTC to the next day's 00:00 UTC, like all-day events. */
+  isAllDay: boolean;
+  estimatedHours: number | null;
 };
 
 /**
- * Planned tasks whose slot overlaps [from, to), ordered by start. The dates travel as UTC
+ * Planning blocks that overlap [from, to), one item each, ordered by start. The dates travel as UTC
  * ("...Z") so no "+" offset can be misread as a space in the query string.
  */
 export const listPlannedTasks = (from: Date, to: Date) => {
@@ -149,9 +162,18 @@ export const listPlannedTasks = (from: Date, to: Date) => {
   return apiFetch<UserTask[]>(`/api/tasks?${params}`, { headers: authHeaders() });
 };
 
-/** Pending tasks without a slot, ordered by priority (highest first), due date and name. */
-export const listUnplannedTasks = () =>
-  apiFetch<UserTask[]>("/api/tasks?unplanned=true", { headers: authHeaders() });
+/**
+ * "Tareas por planificar": pending tasks with no block ending after `since`, ordered by priority
+ * (highest first), due date and name. The server does not know the user's time zone, so `since`
+ * is the start of the local day: a task planned only on past days shows up again.
+ */
+export const listUnplannedTasks = (since: Date) => {
+  const params = new URLSearchParams({ unplanned: "true", since: since.toISOString() });
+  return apiFetch<UserTask[]>(`/api/tasks?${params}`, { headers: authHeaders() });
+};
+
+/** Every pending task once, planned or not: a task can be planned several times. */
+export const listPendingTasks = () => apiFetch<UserTask[]>("/api/tasks?pending=true", { headers: authHeaders() });
 
 /** Same fields as when creating; logged hours are never sent, they come from time logging. */
 export type UpdateTaskInput = CreateTaskInput;

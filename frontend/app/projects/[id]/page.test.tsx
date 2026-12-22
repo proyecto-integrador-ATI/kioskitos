@@ -98,7 +98,7 @@ function mockApi(
     if (url.startsWith("/api/events")) return Promise.resolve(events);
     if (url === "/api/stage-names") return Promise.resolve([{ id: "n1", name: "Diseño" }]);
     if (url === "/api/clients/c1") return Promise.resolve({ id: "c1", name: "Acme", contacts: [] });
-    if (url.startsWith("/api/projects/p1/tasks/")) return Promise.resolve({ ...TASK, description: null, comments: null });
+    if (url.startsWith("/api/projects/p1/tasks/")) return Promise.resolve({ ...TASK, description: null, comments: null, plannings: [] });
     if (url.startsWith("/api/projects/p1/tasks")) return Promise.resolve(tasks);
     if (url === "/api/projects/p1") return Promise.resolve(project);
     return Promise.reject(new Error(`Unexpected ${url}`));

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   createEvent,
   createEventErrorMessage,
@@ -9,7 +9,7 @@ import {
   type CreateEventInput,
 } from "../services/events";
 import { Button, ButtonLink } from "./Button";
-import { EventForm, type EventFormLink } from "./EventForm";
+import { EventForm, type EventFormLink, type EventFormTimes } from "./EventForm";
 import { EventSyncPanel } from "./EventSyncStatus";
 import { Modal, ModalActions } from "./Modal";
 
@@ -18,6 +18,10 @@ type NewEventModalProps = {
   link?: EventFormLink;
   /** Date to start from, e.g. the due date of the linked entity ("YYYY-MM-DD"). */
   suggestedDate?: string | null;
+  /** Times to start from, e.g. the slot clicked on the calendar. */
+  suggestedTimes?: EventFormTimes;
+  /** Shown above the form: the "Evento / Tarea" switch of the agenda. */
+  typePicker?: ReactNode;
   onClose: () => void;
   /** Called with the event once it is created, and again when a retry changes its sync status. */
   onSaved?: (event: CalendarEvent) => void;
@@ -27,7 +31,7 @@ type NewEventModalProps = {
  * Creates an event without leaving the page. After saving it shows the result in place: whether
  * it is in Google Calendar or pending, with the retry.
  */
-export function NewEventModal({ link, suggestedDate, onClose, onSaved }: NewEventModalProps) {
+export function NewEventModal({ link, suggestedDate, suggestedTimes, typePicker, onClose, onSaved }: NewEventModalProps) {
   const [created, setCreated] = useState<CalendarEvent | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -71,9 +75,11 @@ export function NewEventModal({ link, suggestedDate, onClose, onSaved }: NewEven
 
   return (
     <Modal title={link ? "Agendar evento" : "Nuevo evento"} onClose={onClose} busy={submitting}>
+      {typePicker}
       <EventForm
         initialLink={link}
         suggestedDate={suggestedDate ?? undefined}
+        suggestedTimes={suggestedTimes}
         onCancel={onClose}
         onSubmit={save}
       />
