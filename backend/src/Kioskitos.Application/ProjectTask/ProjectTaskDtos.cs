@@ -75,8 +75,8 @@ internal static class ProjectTaskMappings
 /// <summary>
 /// A task of any of the user's projects, with the names needed to show it outside its project.
 /// StageId and StageName are null for the generic stage. In the calendar there is one per planned
-/// block, so a task can come several times; PlannedStart and PlannedEnd are that block, in UTC.
-/// In the unplanned list they are null.
+/// block, so a task can come several times; PlanningId, PlannedStart, PlannedEnd and IsAllDay are
+/// that block, in UTC. In the lists of tasks (to plan, pending) they are null and false.
 /// </summary>
 public sealed record UserTaskDto(
     Guid Id,
@@ -90,4 +90,6 @@ public sealed record UserTaskDto(
     TaskPriority Priority,
     DateOnly? DueDate,
     DateTime? PlannedStart,
-    DateTime? PlannedEnd);
+    DateTime? PlannedEnd,
+    Guid? PlanningId,
+    bool IsAllDay);

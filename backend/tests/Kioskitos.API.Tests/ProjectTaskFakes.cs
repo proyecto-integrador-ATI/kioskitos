@@ -77,8 +77,10 @@ internal sealed class InMemoryProjectTaskRepository(InMemoryProjectRepository? p
     }
 }
 /// <summary>
-/// Returns the rows it was given, filtered like the SQL reader does, and in reverse order so tests
-/// catch a service that forgets to sort. Records the filter it received.
+/// Returns the rows it was given, filtered roughly like the SQL reader does, and in reverse order so
+/// tests catch a service that forgets to sort. Records the filter it received. Rows with a planned
+/// slot stand for blocks and rows without one for tasks; whether a task has blocks after Since is
+/// only checked against the real database (TasksDatabaseTests).
 /// </summary>
 internal sealed class InMemoryUserTaskReader : IUserTaskReader
 {
@@ -92,9 +94,9 @@ internal sealed class InMemoryUserTaskReader : IUserTaskReader
 
         var found = Rows
             .Where(r => r.UserId == userId)
-            .Where(r => filter.UnplannedOnly
-                ? r.Task.PlannedStart is null && !closed.Contains(r.Task.Status) && !closed.Contains(r.ProjectStatus)
-                : r.Task.PlannedStart < filter.To && r.Task.PlannedEnd > filter.From)
+            .Where(r => filter.Kind == UserTaskListKind.Planned
+                ? r.Task.PlannedStart < filter.To && r.Task.PlannedEnd > filter.From
+                : r.Task.PlannedStart is null && !closed.Contains(r.Task.Status) && !closed.Contains(r.ProjectStatus))
             .Select(r => r.Task)
             .Reverse()
             .ToList();
