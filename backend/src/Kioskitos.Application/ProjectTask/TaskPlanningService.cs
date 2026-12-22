@@ -5,7 +5,7 @@ using Kioskitos.Domain.Entities;
 namespace Kioskitos.Application.ProjectTasks;
 
 /// <summary>
-/// Dates of a planned block. For all-day blocks StartsAt and EndsAt carry dates at 00:00 UTC,
+/// Dates of a planned block, new or moved. For all-day blocks StartsAt and EndsAt carry dates at 00:00 UTC,
 /// EndsAt is exclusive and optional (one day by default). Timed blocks need an EndsAt after StartsAt.
 /// </summary>
 public sealed record PlanTaskCommand(DateTimeOffset StartsAt, DateTimeOffset? EndsAt, bool IsAllDay);
@@ -13,7 +13,8 @@ public sealed record PlanTaskCommand(DateTimeOffset StartsAt, DateTimeOffset? En
 public enum TaskPlanningError
 {
     InvalidSlot,
-    TaskNotFound
+    TaskNotFound,
+    PlanningNotFound
 }
 
 public sealed record TaskPlanningResult(TaskPlanningDto? Planning, TaskPlanningError? Error)
@@ -21,6 +22,10 @@ public sealed record TaskPlanningResult(TaskPlanningDto? Planning, TaskPlanningE
     public bool Succeeded => Error is null;
 
     public static TaskPlanningResult Success(TaskPlanningDto planning) => new(planning, null);
+
+    /// <summary>For operations that leave no block to return, like removing one.</summary>
+    public static TaskPlanningResult Success() => new(null, null);
+
     public static TaskPlanningResult Failure(TaskPlanningError error) => new(null, error);
 }
 
@@ -55,6 +60,61 @@ public sealed class TaskPlanningService(
         await tasks.SaveChangesAsync(ct);
 
         return TaskPlanningResult.Success(planning.ToDto());
+    }
+
+    /// <summary>
+    /// Moves one block of the task to new dates; the other blocks stay as they are. A block of
+    /// another task is reported as PlanningNotFound, a task of another user as TaskNotFound.
+    /// </summary>
+    public async Task<TaskPlanningResult> RescheduleAsync(
+        Guid userId, Guid projectId, Guid taskId, Guid planningId, PlanTaskCommand command, CancellationToken ct)
+    {
+        var slot = TimeSlotInput.ToSlot(command.StartsAt, command.EndsAt, command.IsAllDay);
+        if (slot is null)
+        {
+            return TaskPlanningResult.Failure(TaskPlanningError.InvalidSlot);
+        }
+
+        var task = await FindInProjectAsync(userId, projectId, taskId, ct);
+        if (task is null)
+        {
+            return TaskPlanningResult.Failure(TaskPlanningError.TaskNotFound);
+        }
+
+        var planning = task.FindPlanning(planningId);
+        if (planning is null)
+        {
+            return TaskPlanningResult.Failure(TaskPlanningError.PlanningNotFound);
+        }
+
+        task.Reschedule(planningId, slot);
+        await tasks.SaveChangesAsync(ct);
+
+        return TaskPlanningResult.Success(planning.ToDto());
+    }
+
+    /// <summary>
+    /// Removes one block of the task; the other blocks stay. Same not-found rules as
+    /// <see cref="RescheduleAsync"/>.
+    /// </summary>
+    public async Task<TaskPlanningResult> RemoveAsync(
+        Guid userId, Guid projectId, Guid taskId, Guid planningId, CancellationToken ct)
+    {
+        var task = await FindInProjectAsync(userId, projectId, taskId, ct);
+        if (task is null)
+        {
+            return TaskPlanningResult.Failure(TaskPlanningError.TaskNotFound);
+        }
+
+        if (task.FindPlanning(planningId) is null)
+        {
+            return TaskPlanningResult.Failure(TaskPlanningError.PlanningNotFound);
+        }
+
+        task.RemovePlanning(planningId);
+        await tasks.SaveChangesAsync(ct);
+
+        return TaskPlanningResult.Success();
     }
 
     // The task must be in one of the stages of that project of the user.

@@ -167,4 +167,131 @@ public sealed class TaskPlanningServiceTests
 
         Assert.Equal(TaskPlanningError.TaskNotFound, result.Error);
     }
+
+    private async Task<(Project Project, ProjectTask Task, TaskPlanning Moved, TaskPlanning Kept)> PlannedTwice()
+    {
+        var project = SavedProject();
+        var task = await SavedTask(project);
+        var moved = task.Plan(new TimeSlot(Start.UtcDateTime, Start.AddHours(2).UtcDateTime, false));
+        var kept = task.Plan(new TimeSlot(Start.AddDays(1).UtcDateTime, Start.AddDays(1).AddHours(1).UtcDateTime, false));
+        return (project, task, moved, kept);
+    }
+
+    private Task<TaskPlanningResult> Reschedule(Project project, Guid taskId, Guid planningId, PlanTaskCommand command) =>
+        CreateService().RescheduleAsync(UserId, project.Id, taskId, planningId, command, CancellationToken.None);
+
+    private Task<TaskPlanningResult> Remove(Project project, Guid taskId, Guid planningId) =>
+        CreateService().RemoveAsync(UserId, project.Id, taskId, planningId, CancellationToken.None);
+
+    [Fact]
+    public async Task Reschedule_MovesOnlyThatBlockWithOneSaveAndReturnsIt()
+    {
+        var (project, task, moved, kept) = await PlannedTwice();
+        var keptSlot = kept.Slot;
+        var saves = _tasks.SaveChangesCalls;
+
+        var result = await Reschedule(project, task.Id, moved.Id, new PlanTaskCommand(Day.AddDays(3), null, true));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(saves + 1, _tasks.SaveChangesCalls);
+        Assert.Equal(
+            new TaskPlanningDto(moved.Id, Day.AddDays(3).UtcDateTime, Day.AddDays(4).UtcDateTime, true),
+            result.Planning);
+        Assert.Equal(new TimeSlot(Day.AddDays(3).UtcDateTime, Day.AddDays(4).UtcDateTime, true), moved.Slot);
+        Assert.Equal(keptSlot, kept.Slot);
+        Assert.Equal(2, task.Plannings.Count);
+    }
+
+    [Fact]
+    public async Task Reschedule_DoesNotChangeStatusNorDueDate()
+    {
+        var (project, task, moved, _) = await PlannedTwice();
+
+        await Reschedule(project, task.Id, moved.Id, new PlanTaskCommand(Start.AddDays(5), Start.AddDays(5).AddHours(1), false));
+
+        Assert.Equal(ProjectStatus.InProgress, task.Status);
+        Assert.Equal(DueDate, task.DueDate);
+    }
+
+    [Fact]
+    public async Task Reschedule_WithInvalidSlot_ReturnsInvalidSlotAndKeepsTheBlock()
+    {
+        var (project, task, moved, _) = await PlannedTwice();
+        var before = moved.Slot;
+        var saves = _tasks.SaveChangesCalls;
+
+        var result = await Reschedule(project, task.Id, moved.Id, new PlanTaskCommand(Start, Start.AddHours(-1), false));
+
+        Assert.Equal(TaskPlanningError.InvalidSlot, result.Error);
+        Assert.Equal(before, moved.Slot);
+        Assert.Equal(saves, _tasks.SaveChangesCalls);
+    }
+
+    [Fact]
+    public async Task Reschedule_BlockOfAnotherTask_ReturnsPlanningNotFound()
+    {
+        var (project, task, _, _) = await PlannedTwice();
+        var otherTask = await SavedTask(project);
+        var otherBlock = otherTask.Plan(new TimeSlot(Start.UtcDateTime, Start.AddHours(1).UtcDateTime, false));
+        var before = otherBlock.Slot;
+
+        var result = await Reschedule(project, task.Id, otherBlock.Id, new PlanTaskCommand(Start.AddDays(2), Start.AddDays(2).AddHours(1), false));
+
+        Assert.Equal(TaskPlanningError.PlanningNotFound, result.Error);
+        Assert.Equal(before, otherBlock.Slot);
+    }
+
+    [Fact]
+    public async Task Reschedule_TaskOfAnotherUser_ReturnsTaskNotFound()
+    {
+        var foreignProject = SavedProject(OtherUserId);
+        var foreignTask = await SavedTask(foreignProject);
+        var block = foreignTask.Plan(new TimeSlot(Start.UtcDateTime, Start.AddHours(1).UtcDateTime, false));
+        var before = block.Slot;
+
+        var result = await Reschedule(foreignProject, foreignTask.Id, block.Id, new PlanTaskCommand(Start.AddDays(2), Start.AddDays(2).AddHours(1), false));
+
+        Assert.Equal(TaskPlanningError.TaskNotFound, result.Error);
+        Assert.Equal(before, block.Slot);
+    }
+
+    [Fact]
+    public async Task Remove_RemovesOnlyThatBlockWithOneSave()
+    {
+        var (project, task, removed, kept) = await PlannedTwice();
+        var saves = _tasks.SaveChangesCalls;
+
+        var result = await Remove(project, task.Id, removed.Id);
+
+        Assert.True(result.Succeeded);
+        Assert.Null(result.Planning);
+        Assert.Equal(saves + 1, _tasks.SaveChangesCalls);
+        Assert.Same(kept, Assert.Single(task.Plannings));
+    }
+
+    [Fact]
+    public async Task Remove_UnknownBlock_ReturnsPlanningNotFoundAndKeepsTheBlocks()
+    {
+        var (project, task, _, _) = await PlannedTwice();
+        var saves = _tasks.SaveChangesCalls;
+
+        var result = await Remove(project, task.Id, Guid.NewGuid());
+
+        Assert.Equal(TaskPlanningError.PlanningNotFound, result.Error);
+        Assert.Equal(2, task.Plannings.Count);
+        Assert.Equal(saves, _tasks.SaveChangesCalls);
+    }
+
+    [Fact]
+    public async Task Remove_TaskOfAnotherUser_ReturnsTaskNotFoundAndKeepsTheBlock()
+    {
+        var foreignProject = SavedProject(OtherUserId);
+        var foreignTask = await SavedTask(foreignProject);
+        var block = foreignTask.Plan(new TimeSlot(Start.UtcDateTime, Start.AddHours(1).UtcDateTime, false));
+
+        var result = await Remove(foreignProject, foreignTask.Id, block.Id);
+
+        Assert.Equal(TaskPlanningError.TaskNotFound, result.Error);
+        Assert.Single(foreignTask.Plannings);
+    }
 }

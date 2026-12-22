@@ -36,12 +36,46 @@ public sealed class TaskPlanningsController(TaskPlanningService planningService)
             : PlanningProblem(result.Error!.Value, "Could not plan the task");
     }
 
+    [HttpPut("{planningId:guid}")]
+    public async Task<ActionResult<TaskPlanningDto>> Reschedule(
+        Guid projectId, Guid taskId, Guid planningId, PlanTaskRequest request, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var command = new PlanTaskCommand(request.StartsAt!.Value, request.EndsAt, request.IsAllDay);
+        var result = await planningService.RescheduleAsync(userId, projectId, taskId, planningId, command, ct);
+
+        return result.Succeeded
+            ? Ok(result.Planning)
+            : PlanningProblem(result.Error!.Value, "Could not move the planned block");
+    }
+
+    [HttpDelete("{planningId:guid}")]
+    public async Task<IActionResult> Remove(Guid projectId, Guid taskId, Guid planningId, CancellationToken ct)
+    {
+        if (!User.TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await planningService.RemoveAsync(userId, projectId, taskId, planningId, ct);
+
+        return result.Succeeded
+            ? NoContent()
+            : PlanningProblem(result.Error!.Value, "Could not remove the planned block");
+    }
+
     private ObjectResult PlanningProblem(TaskPlanningError error, string title)
     {
         var (status, errorCode, detail) = error switch
         {
             TaskPlanningError.TaskNotFound => (
                 StatusCodes.Status404NotFound, "task_not_found", "The task does not exist."),
+            TaskPlanningError.PlanningNotFound => (
+                StatusCodes.Status404NotFound, "planning_not_found", "The task has no such planned block."),
             _ => (
                 StatusCodes.Status400BadRequest,
                 "invalid_slot",
