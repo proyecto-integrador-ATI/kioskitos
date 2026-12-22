@@ -8,6 +8,7 @@ import { EventList } from "../../../components/EventList";
 import { Alert, EmptyState, LoadError, Loading, Notice } from "../../../components/Feedback";
 import { NewTaskModal } from "../../../components/NewTaskModal";
 import { PageHeader, SectionTitle, type Crumb } from "../../../components/PageHeader";
+import { ProjectSummary } from "../../../components/ProjectSummary";
 import { ProjectTabs, tabPanelId, type ProjectTab } from "../../../components/ProjectTabs";
 import { StageModal } from "../../../components/StageModal";
 import { StatusBadge } from "../../../components/StatusBadge";
@@ -65,7 +66,7 @@ function ProjectDetail() {
   const fromAllProjects = useSearchParams().get("from") === "projects";
   const [state, setState] = useState<State>({ kind: "loading" });
   const [clientName, setClientName] = useState<string | null>(null);
-  const [tab, setTab] = useState<ProjectTab>("Etapas y tareas");
+  const [tab, setTab] = useState<ProjectTab>("Resumen");
   const [addingStage, setAddingStage] = useState(false);
   const [creating, setCreating] = useState<Creating>(null);
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
@@ -296,10 +297,22 @@ function ProjectDetail() {
       {statusError && <Alert>{statusError}</Alert>}
 
       <div className="flex flex-col gap-6">
-        <ProjectTabs active={tab} onChange={setTab} />
+        {/* The four tabs do not fit on a phone, so they scroll sideways. */}
+        <div className="overflow-x-auto pb-px">
+          <ProjectTabs active={tab} onChange={setTab} />
+        </div>
 
         <div role="tabpanel" id={tabPanelId(tab)} aria-label={tab} className="flex flex-col gap-6">
-          {tab === "Etapas y tareas" ? (
+          {tab === "Resumen" ? (
+            <ProjectSummary
+              project={project}
+              clientName={clientName}
+              onOpenTask={setOpenTaskId}
+              onCreateTask={() => setCreating({})}
+              reloadKey={reloadKey}
+              eventsKey={eventsKey}
+            />
+          ) : tab === "Etapas y tareas" ? (
             stagesAndTasks
           ) : tab === "Eventos" ? (
             <div className="max-w-[720px]">

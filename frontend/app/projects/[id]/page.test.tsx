@@ -100,10 +100,27 @@ function mockApi(
     if (url === "/api/clients/c1") return Promise.resolve({ id: "c1", name: "Acme", contacts: [] });
     if (url.startsWith("/api/projects/p1/tasks/")) return Promise.resolve({ ...TASK, description: null, comments: null });
     if (url.startsWith("/api/projects/p1/tasks")) return Promise.resolve(tasks);
+    if (url === "/api/projects/p1/summary") return Promise.resolve(PROGRESS);
     if (url === "/api/projects/p1") return Promise.resolve(project);
     return Promise.reject(new Error(`Unexpected ${url}`));
   });
 }
+
+const PROGRESS = {
+  tasks: {
+    finished: 0,
+    total: 1,
+    percentage: 0,
+    byStatus: [
+      { status: "InProgress", count: 1 },
+      { status: "Discarded", count: 0 },
+    ],
+  },
+  stages: [],
+  upcomingTasks: [{ id: "t1", name: "Wireframes", stageName: null, dueDate: "2020-01-05" }],
+};
+
+const openTasksTab = async () => userEvent.click(await screen.findByRole("tab", { name: "Etapas y tareas" }));
 
 const breadcrumb = () => within(screen.getByRole("navigation", { name: "Ruta" }));
 
@@ -145,6 +162,16 @@ describe("ProjectPage", () => {
 
     await screen.findByRole("heading", { level: 1, name: "Website" });
     expect(breadcrumb().getByRole("link", { name: "Proyectos" })).toHaveAttribute("href", "/projects");
+  });
+
+  it("opens on the Resumen tab, from which a task opens in the side panel", async () => {
+    mockApi(PROJECT);
+
+    render(<ProjectPage />);
+
+    expect(await screen.findByRole("tab", { name: "Resumen" })).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(await screen.findByRole("button", { name: "Wireframes" }));
+    expect(screen.getByRole("complementary", { name: "Detalle de la tarea" })).toBeInTheDocument();
   });
 
   it("shows the general data in the Información tab", async () => {
@@ -247,6 +274,7 @@ describe("ProjectPage", () => {
     });
 
     render(<ProjectPage />);
+    await openTasksTab();
 
     const headings = await screen.findAllByRole("heading", { level: 3 });
     expect(headings.map((h) => h.textContent)).toEqual(["Diseño", "Desarrollo"]);
@@ -259,6 +287,7 @@ describe("ProjectPage", () => {
     mockApi(PROJECT, { tasks: [TASK] });
 
     render(<ProjectPage />);
+    await openTasksTab();
 
     await userEvent.click(await screen.findByRole("button", { name: "Wireframes" }));
 
@@ -274,6 +303,7 @@ describe("ProjectPage", () => {
     mockApi(PROJECT);
 
     render(<ProjectPage />);
+    await openTasksTab();
 
     expect(await screen.findByText("Todavía no hay tareas.")).toBeInTheDocument();
     expect(apiFetch).toHaveBeenCalledWith("/api/projects/p1/tasks", expect.anything());
@@ -299,6 +329,7 @@ describe("ProjectPage", () => {
     mockApi(PROJECT);
 
     render(<ProjectPage />);
+    await openTasksTab();
 
     await screen.findByRole("heading", { level: 1, name: "Website" });
     expect(screen.queryByRole("button", { name: "Agregar etapa" })).not.toBeInTheDocument();
@@ -308,6 +339,7 @@ describe("ProjectPage", () => {
     mockApi({ ...PROJECT, hasStages: true, stages: [] });
 
     render(<ProjectPage />);
+    await openTasksTab();
 
     expect(await screen.findByText("Todavía no hay etapas.")).toBeInTheDocument();
     expect(screen.queryByText("Todavía no hay tareas.")).not.toBeInTheDocument();
@@ -324,6 +356,7 @@ describe("ProjectPage", () => {
     });
 
     render(<ProjectPage />);
+    await openTasksTab();
 
     expect(await screen.findByText("0 tareas")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Nueva tarea en Diseño" }));
@@ -341,6 +374,7 @@ describe("ProjectPage", () => {
     });
 
     render(<ProjectPage />);
+    await openTasksTab();
 
     await userEvent.click(await screen.findByRole("button", { name: "Agregar etapa" }));
     const dialog = screen.getByRole("dialog", { name: "Agregar etapa" });
@@ -368,6 +402,7 @@ describe("ProjectPage", () => {
     });
 
     render(<ProjectPage />);
+    await openTasksTab();
 
     await userEvent.click(await screen.findByRole("button", { name: "Agregar etapa" }));
     const dialog = screen.getByRole("dialog", { name: "Agregar etapa" });
@@ -391,6 +426,7 @@ describe("ProjectPage", () => {
     mockApi(PROJECT_WITH_STAGES);
 
     render(<ProjectPage />);
+    await openTasksTab();
 
     await userEvent.click(await screen.findByRole("button", { name: "Agregar etapa" }));
     await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));

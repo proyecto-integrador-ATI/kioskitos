@@ -3,9 +3,9 @@
 import { Tabs, tabPanelId as panelId } from "./Tabs";
 
 /** Tabs of a project. Presupuesto and Acuerdo are added here later. */
-export type ProjectTab = "Etapas y tareas" | "Eventos" | "Información";
+export type ProjectTab = "Resumen" | "Etapas y tareas" | "Eventos" | "Información";
 
-const TABS: ProjectTab[] = ["Etapas y tareas", "Eventos", "Información"];
+const TABS: ProjectTab[] = ["Resumen", "Etapas y tareas", "Eventos", "Información"];
 
 export const tabPanelId = (tab: ProjectTab) => panelId("project", TABS, tab);
 
