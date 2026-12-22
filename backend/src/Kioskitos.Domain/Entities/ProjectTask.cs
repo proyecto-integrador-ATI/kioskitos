@@ -170,20 +170,6 @@ public sealed class ProjectTask
     }
 
     /// <summary>
-    /// Whether some block ends after <paramref name="since"/>. With the start of the user's day it
-    /// tells a task still waiting to be worked on from one whose blocks are all in the past.
-    /// </summary>
-    public bool HasPlanningFrom(DateTime since)
-    {
-        if (since.Kind != DateTimeKind.Utc)
-        {
-            throw new ArgumentException("The date must be in UTC.", nameof(since));
-        }
-
-        return _plannings.Any(p => p.Slot.EndsAt > since);
-    }
-
-    /// <summary>
     /// Leaves the task with exactly these tags: keeps the ones it already had, adds the new ones and
     /// drops the rest. Same rule as <see cref="AddTag"/>: only tags of the project's owner.
     /// </summary>

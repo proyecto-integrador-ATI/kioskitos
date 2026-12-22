@@ -19,20 +19,9 @@ public sealed record TimeSlot
 
     public TimeSlot(DateTime startsAt, DateTime endsAt, bool isAllDay)
     {
-        // UTC only, so slots can be compared with each other without guessing time zones.
-        if (startsAt.Kind != DateTimeKind.Utc || endsAt.Kind != DateTimeKind.Utc)
+        if (FindError(startsAt, endsAt, isAllDay) is { } error)
         {
-            throw new ArgumentException("The slot dates must be in UTC.");
-        }
-
-        if (endsAt <= startsAt)
-        {
-            throw new ArgumentException("The slot must end after it starts.", nameof(endsAt));
-        }
-
-        if (isAllDay && (!IsMidnight(startsAt) || !IsMidnight(endsAt)))
-        {
-            throw new ArgumentException("All-day slots start and end at 00:00 UTC.");
+            throw new ArgumentException(error);
         }
 
         StartsAt = startsAt;
@@ -40,8 +29,33 @@ public sealed record TimeSlot
         IsAllDay = isAllDay;
     }
 
-    /// <summary>Whether the slot overlaps [from, to): a slot that only touches an edge does not.</summary>
-    public bool Overlaps(DateTime from, DateTime to) => StartsAt < to && EndsAt > from;
+    /// <summary>
+    /// Whether these dates make a valid slot, so callers can reject bad input without catching
+    /// the constructor's exception.
+    /// </summary>
+    public static bool IsValid(DateTime startsAt, DateTime endsAt, bool isAllDay) =>
+        FindError(startsAt, endsAt, isAllDay) is null;
+
+    private static string? FindError(DateTime startsAt, DateTime endsAt, bool isAllDay)
+    {
+        // UTC only, so slots can be compared with each other without guessing time zones.
+        if (startsAt.Kind != DateTimeKind.Utc || endsAt.Kind != DateTimeKind.Utc)
+        {
+            return "The slot dates must be in UTC.";
+        }
+
+        if (endsAt <= startsAt)
+        {
+            return "The slot must end after it starts.";
+        }
+
+        if (isAllDay && (!IsMidnight(startsAt) || !IsMidnight(endsAt)))
+        {
+            return "All-day slots start and end at 00:00 UTC.";
+        }
+
+        return null;
+    }
 
     private static bool IsMidnight(DateTime value) => value.TimeOfDay == TimeSpan.Zero;
 }

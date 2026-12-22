@@ -68,23 +68,19 @@ public sealed class TimeSlotTests
     }
 
     [Fact]
+    public void IsValid_AgreesWithTheConstructor()
+    {
+        Assert.True(TimeSlot.IsValid(Start, Start.AddHours(1), false));
+        Assert.True(TimeSlot.IsValid(Day, Day.AddDays(1), true));
+        Assert.False(TimeSlot.IsValid(Start, Start, false));
+        Assert.False(TimeSlot.IsValid(Start, Start.AddDays(1), true));
+        Assert.False(TimeSlot.IsValid(DateTime.SpecifyKind(Start, DateTimeKind.Local), Start.AddHours(1), false));
+    }
+
+    [Fact]
     public void Equals_SameDates_AreEqual()
     {
         Assert.Equal(new TimeSlot(Start, Start.AddHours(1), false), new TimeSlot(Start, Start.AddHours(1), false));
         Assert.NotEqual(new TimeSlot(Day, Day.AddDays(1), true), new TimeSlot(Day, Day.AddDays(1).AddHours(1), false));
-    }
-
-    [Theory]
-    [InlineData(-1, 1, true)]   // window contains the start
-    [InlineData(1, 3, true)]    // window inside the slot
-    [InlineData(-3, 5, true)]   // window wraps the slot
-    [InlineData(2, 4, false)]   // window starts where the slot ends
-    [InlineData(-2, 0, false)]  // window ends where the slot starts
-    [InlineData(5, 6, false)]   // window after the slot
-    public void Overlaps_TreatsTheWindowAsHalfOpen(int fromHours, int toHours, bool expected)
-    {
-        var slot = new TimeSlot(Start, Start.AddHours(2), false);
-
-        Assert.Equal(expected, slot.Overlaps(Start.AddHours(fromHours), Start.AddHours(toHours)));
     }
 }

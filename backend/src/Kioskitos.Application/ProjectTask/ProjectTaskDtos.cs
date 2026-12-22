@@ -35,8 +35,17 @@ public sealed record ProjectTaskSummaryDto(
     bool HasDeliverable,
     IReadOnlyList<TagDto> Tags);
 
+/// <summary>A block of time a task is planned in. Dates in UTC; for all-day blocks, dates at 00:00 with an exclusive end.</summary>
+public sealed record TaskPlanningDto(Guid Id, DateTime StartsAt, DateTime EndsAt, bool IsAllDay);
+
 internal static class ProjectTaskMappings
 {
+    public static TaskPlanningDto ToDto(this TaskPlanning planning) => new(
+        planning.Id,
+        planning.Slot.StartsAt,
+        planning.Slot.EndsAt,
+        planning.Slot.IsAllDay);
+
     public static ProjectTaskSummaryDto ToSummaryDto(this ProjectTask task, Stage stage) => new(
         task.Id,
         stage.IsGeneric ? null : stage.Id,

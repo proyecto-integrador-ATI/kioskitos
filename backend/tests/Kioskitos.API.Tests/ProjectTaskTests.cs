@@ -239,37 +239,4 @@ public sealed class ProjectTaskTests
 
         Assert.Throws<InvalidOperationException>(() => task.RemovePlanning(Guid.NewGuid()));
     }
-
-    [Theory]
-    [InlineData(-3, true)]  // both blocks end after
-    [InlineData(1, true)]   // the first block is over, the second ends after
-    [InlineData(2, false)]  // the second ends exactly then: nothing left from that moment
-    [InlineData(5, false)]  // every block is in the past
-    public void HasPlanningFrom_LooksAtTheEndOfTheBlocks(int sinceHours, bool expected)
-    {
-        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
-        task.Plan(Hours(-4, 2)); // ends at -2
-        task.Plan(Hours(0, 2));  // ends at +2
-
-        var since = BlockStart.AddHours(sinceHours);
-
-        Assert.Equal(expected, task.HasPlanningFrom(since));
-    }
-
-    [Fact]
-    public void HasPlanningFrom_WithoutBlocks_IsFalse()
-    {
-        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
-
-        Assert.False(task.HasPlanningFrom(BlockStart));
-    }
-
-    [Fact]
-    public void HasPlanningFrom_WithNonUtcDate_Throws()
-    {
-        var task = new ProjectTask(StageId, "Wireframes", null, null, null, false, null);
-
-        Assert.Throws<ArgumentException>(() =>
-            task.HasPlanningFrom(DateTime.SpecifyKind(BlockStart, DateTimeKind.Local)));
-    }
 }
