@@ -71,6 +71,7 @@ const LANDING_DETAIL = {
   description: null,
   comments: null,
   updatedAt: "",
+  plannings: [],
 };
 
 describe("StagePage", () => {

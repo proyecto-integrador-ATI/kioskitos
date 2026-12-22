@@ -110,4 +110,6 @@ public sealed record UserTaskDto(
     DateTime? PlannedStart,
     DateTime? PlannedEnd,
     Guid? PlanningId,
-    bool IsAllDay);
+    bool IsAllDay,
+    // Lets the planning screen suggest how long a block should be.
+    decimal? EstimatedHours = null);

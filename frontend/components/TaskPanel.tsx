@@ -4,13 +4,18 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../services/apiError";
 import { setNotice } from "../services/notice";
+import { startOfDay } from "../services/calendar";
 import { formatLongDate } from "../services/dates";
+import { formatEventDates } from "../services/events";
+import { hasPlanningFrom, type TaskPlanning } from "../services/plannings";
 import { getProject, type Project, type ProjectStatus } from "../services/projects";
 import { changeTaskStatus, formatHours, getTask, type ProjectTask } from "../services/tasks";
-import { ButtonLink } from "./Button";
+import { Button, ButtonLink } from "./Button";
 import { DeleteTaskButton } from "./DeleteTaskButton";
 import { EventList } from "./EventList";
+import { PlanTaskModal } from "./PlanTaskModal";
 import { PriorityIndicator } from "./PriorityIndicator";
+import { RemovePlanningButton } from "./RemovePlanningButton";
 import { Alert, LoadError, Loading } from "./Feedback";
 import { Icon } from "./Icon";
 import { StatusBadge } from "./StatusBadge";
@@ -39,7 +44,12 @@ type TaskDetailsProps = {
   onLoaded?: (project: Project, task: ProjectTask) => void;
   /** Called after deleting the task. Without it, goes back to its stage or project with a notice. */
   onDeleted?: (task: ProjectTask) => void;
+  /** A planning block was added, moved or removed, e.g. to reload the calendar behind the panel. */
+  onPlanningChanged?: () => void;
 };
+
+/** The planning modal of the detail: a new block, or the block to move. */
+type PlanModal = { planning?: TaskPlanning };
 
 /** Detail of a task: data, description, comments and actions (content of the Figma "TaskPanel"). */
 export function TaskDetails({
@@ -52,12 +62,16 @@ export function TaskDetails({
   notice,
   onLoaded,
   onDeleted,
+  onPlanningChanged,
 }: TaskDetailsProps) {
   const router = useRouter();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [savingStatus, setSavingStatus] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [eventsKey, setEventsKey] = useState(0);
+  // Bumped after a planning change: reloads the task (and its blocks) quietly, keeping it on screen.
+  const [taskVersion, setTaskVersion] = useState(0);
+  const [planModal, setPlanModal] = useState<PlanModal | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -66,7 +80,7 @@ export function TaskDetails({
       .then(([project, task]) => {
         if (!current) return;
         setState({ kind: "loaded", project, task });
-        onLoaded?.(project, task);
+        if (taskVersion === 0) onLoaded?.(project, task);
       })
       .catch((e) => {
         if (!current) return;
@@ -80,7 +94,12 @@ export function TaskDetails({
     };
     // onLoaded is a one-shot hook for the first load, not a reason to reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, taskId]);
+  }, [projectId, taskId, taskVersion]);
+
+  function planningChanged() {
+    setTaskVersion((v) => v + 1);
+    onPlanningChanged?.();
+  }
 
   async function changeStatus(status: ProjectStatus) {
     setSavingStatus(true);
@@ -174,6 +193,9 @@ export function TaskDetails({
         <ButtonLink variant="secondary" href={`/projects/${project.id}/tasks/${task.id}/edit`}>
           Editar tarea
         </ButtonLink>
+        <Button variant="secondary" onClick={() => setPlanModal({})}>
+          Planificar
+        </Button>
         <ScheduleEventButton
           link={{ type: "Task", id: task.id, projectId: project.id }}
           dueDate={task.dueDate}
@@ -181,6 +203,24 @@ export function TaskDetails({
         />
         <DeleteTaskButton projectId={project.id} taskId={task.id} taskName={task.name} onDeleted={handleDeleted} />
       </div>
+
+      <PlanningSection
+        projectId={project.id}
+        taskId={task.id}
+        plannings={task.plannings}
+        onMove={(planning) => setPlanModal({ planning })}
+        onRemoved={planningChanged}
+      />
+
+      {planModal && (
+        <PlanTaskModal
+          task={{ projectId: project.id, taskId: task.id, name: task.name }}
+          planning={planModal.planning}
+          onClose={() => setPlanModal(null)}
+          onSaved={planningChanged}
+          onGone={planningChanged}
+        />
+      )}
 
       <section className="flex flex-col gap-2 text-small">
         <h3 className="text-small-strong text-green">Eventos</h3>
@@ -192,6 +232,64 @@ export function TaskDetails({
         />
       </section>
     </div>
+  );
+}
+
+type PlanningSectionProps = {
+  projectId: string;
+  taskId: string;
+  plannings: TaskPlanning[];
+  onMove: (planning: TaskPlanning) => void;
+  onRemoved: () => void;
+};
+
+/**
+ * "Planificación": the task's blocks, past and upcoming, each with "Mover" and "Quitar". Without
+ * blocks from today on, the task is "Por planificar" and shows up in that list of the planning screen.
+ */
+function PlanningSection({ projectId, taskId, plannings, onMove, onRemoved }: PlanningSectionProps) {
+  const today = startOfDay(new Date());
+  const toPlan = !hasPlanningFrom(plannings, today);
+
+  return (
+    <section aria-labelledby={`plannings-${taskId}`} className="flex flex-col gap-2 text-small">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 id={`plannings-${taskId}`} className="text-small-strong text-green">
+          Planificación
+        </h3>
+        {toPlan && (
+          <span className="rounded-full bg-yellow/40 px-2 py-0.5 text-caption-strong text-green">Por planificar</span>
+        )}
+      </div>
+      {plannings.length === 0 ? (
+        <p className="text-secondary">Todavía no planificaste esta tarea. Tocá «Planificar» para reservarle un momento.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {plannings.map((planning) => {
+            const when = formatEventDates(planning);
+            const past = new Date(planning.endsAt) <= today;
+            return (
+              <li key={planning.id} className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-white px-3 py-2">
+                <span className={`min-w-0 flex-1 ${past ? "text-secondary" : "text-green"}`}>
+                  {when}
+                  {past && <span className="sr-only"> (pasado)</span>}
+                </span>
+                <Button variant="ghost" onClick={() => onMove(planning)} aria-label={`Mover el bloque del ${when}`}>
+                  Mover
+                </Button>
+                <RemovePlanningButton
+                  projectId={projectId}
+                  taskId={taskId}
+                  planningId={planning.id}
+                  ariaLabel={`Quitar el bloque del ${when}`}
+                  onRemoved={onRemoved}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 

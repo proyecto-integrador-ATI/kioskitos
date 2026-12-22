@@ -100,6 +100,8 @@ type EventFormProps = {
   initialLink?: EventFormLink;
   /** Date to start from, e.g. the due date of the linked entity ("YYYY-MM-DD"). */
   suggestedDate?: string;
+  /** Times to start from ("HH:mm"), e.g. the slot clicked on the calendar; "allDay" for a day of the month view. */
+  suggestedTimes?: EventFormTimes;
   /** Event to edit: fills the form with its data. */
   event?: CalendarEvent;
   submitLabel?: string;
@@ -109,15 +111,19 @@ type EventFormProps = {
   onSubmit: (input: EventFormInput) => Promise<string | null>;
 };
 
-function blankValues(initialLink?: EventFormLink, suggestedDate?: string): FormInput {
+/** Times a new event starts with. */
+export type EventFormTimes = { startTime: string; endTime: string } | "allDay";
+
+function blankValues(initialLink?: EventFormLink, suggestedDate?: string, suggestedTimes?: EventFormTimes): FormInput {
   const date = suggestedDate ?? todayIso();
+  const times = suggestedTimes && suggestedTimes !== "allDay" ? suggestedTimes : { startTime: "09:00", endTime: "10:00" };
   return {
     title: "",
-    isAllDay: false,
+    isAllDay: suggestedTimes === "allDay",
     startDate: date,
-    startTime: "09:00",
+    startTime: times.startTime,
     endDate: date,
-    endTime: "10:00",
+    endTime: times.endTime,
     description: "",
     linkType: initialLink?.type ?? "",
     linkProjectId: needsProject(initialLink?.type) ? (initialLink?.projectId ?? "") : "",
@@ -232,6 +238,7 @@ function PendingSyncWarning({ status }: { status: Exclude<GoogleCalendarStatus, 
 export function EventForm({
   initialLink,
   suggestedDate,
+  suggestedTimes,
   event,
   submitLabel = "Crear evento",
   submittingLabel = "Creando…",
@@ -249,7 +256,7 @@ export function EventForm({
     formState: { errors, isSubmitting },
   } = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(eventSchema),
-    defaultValues: event ? eventValues(event) : blankValues(initialLink, suggestedDate),
+    defaultValues: event ? eventValues(event) : blankValues(initialLink, suggestedDate, suggestedTimes),
   });
 
   const isAllDay = useWatch({ control, name: "isAllDay" });

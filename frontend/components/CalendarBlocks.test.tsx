@@ -1,10 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 // services/tasks and services/events import the API client, which throws without its env var.
 vi.mock("../services/api", () => ({ apiFetch: vi.fn() }));
 
+import { TASK_DRAG_TYPE } from "../services/calendar";
 import type { CalendarEvent } from "../services/events";
 import type { UserTask } from "../services/tasks";
 import { CalendarEventBlock } from "./CalendarEventBlock";
@@ -27,6 +28,9 @@ const TASK: UserTask = {
   dueDate: "2026-12-18",
   plannedStart: local(9),
   plannedEnd: local(11),
+  planningId: "b1",
+  isAllDay: false,
+  estimatedHours: null,
 };
 
 const EVENT: CalendarEvent = {
@@ -80,7 +84,32 @@ describe("CalendarTaskBlock", () => {
   });
 });
 
+describe("CalendarTaskBlock, all-day block", () => {
+  it("names it as a whole day with its date instead of times", async () => {
+    const onOpen = vi.fn();
+    render(
+      <CalendarTaskBlock
+        task={{ ...TASK, isAllDay: true, plannedStart: "2026-12-11T00:00:00Z", plannedEnd: "2026-12-12T00:00:00Z" }}
+        format="compact"
+        onOpen={onOpen}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Bocetar logotipo, En curso, todo el día, 11 dic" }));
+    expect(onOpen).toHaveBeenCalled();
+  });
+});
+
 describe("CalendarEventBlock", () => {
+  it("opens the summary instead of linking when it gets onOpen", async () => {
+    const onOpen = vi.fn();
+    render(<CalendarEventBlock event={EVENT} onOpen={onOpen} />);
+
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Reunión con Ana, evento de Google Calendar/ }));
+    expect(onOpen).toHaveBeenCalled();
+  });
+
   it("links to the event and says it comes from Google Calendar", () => {
     render(<CalendarEventBlock event={EVENT} />);
 
@@ -140,6 +169,22 @@ describe("UpcomingTaskItem", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Bocetar logotipo" }));
     expect(onOpen).toHaveBeenCalled();
+  });
+
+  it("can be dragged to the calendar, and planned with its button", async () => {
+    const onPlan = vi.fn();
+    const onOpen = vi.fn();
+    render(<UpcomingTaskItem task={TASK} onOpen={onOpen} onPlan={onPlan} today="2026-12-10" />);
+
+    const item = screen.getByRole("article", { name: "Bocetar logotipo" });
+    const setData = vi.fn();
+    expect(item).toHaveAttribute("draggable", "true");
+    fireEvent.dragStart(item, { dataTransfer: { setData, effectAllowed: "none" } });
+    expect(setData).toHaveBeenCalledWith(TASK_DRAG_TYPE, "p1:t1");
+
+    await userEvent.click(screen.getByRole("button", { name: "Planificar Bocetar logotipo" }));
+    expect(onPlan).toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it("warns when the task is overdue", () => {

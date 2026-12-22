@@ -64,7 +64,7 @@ function mockApi(
     const match = url.match(/^\/api\/projects\/(\w+)\/tasks$/);
     if (match) return Promise.resolve(tasksByProject[match[1]] ?? []);
     if (url.match(/^\/api\/projects\/\w+\/tasks\/\w+$/)) {
-      return Promise.resolve({ ...task({}), description: null, comments: null });
+      return Promise.resolve({ ...task({}), description: null, comments: null, plannings: [] });
     }
     if (url.match(/^\/api\/projects\/\w+$/)) return Promise.resolve({ ...project({}), hasStages: false, stages: [] });
     return Promise.reject(new Error(`Unexpected ${url}`));
