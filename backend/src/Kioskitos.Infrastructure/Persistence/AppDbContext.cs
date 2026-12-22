@@ -22,6 +22,7 @@ public sealed class AppDbContext(
     
     public DbSet<ProjectTask> Tasks => Set<ProjectTask>();
     public DbSet<ProjectTaskTag> TaskTags => Set<ProjectTaskTag>();
+    public DbSet<TaskPlanning> TaskPlannings => Set<TaskPlanning>();
 
     public DbSet<CalendarEvent> Events => Set<CalendarEvent>();
 

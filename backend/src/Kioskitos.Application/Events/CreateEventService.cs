@@ -1,3 +1,4 @@
+using Kioskitos.Application.Common;
 using Kioskitos.Domain.Entities;
 
 namespace Kioskitos.Application.Events;
@@ -41,13 +42,11 @@ public sealed class CreateEventService(
             return CreateEventResult.Failure(CreateEventError.InvalidData);
         }
 
-        var dates = EventRules.ToUtcDates(command.StartsAt, command.EndsAt, command.IsAllDay);
-        if (dates is null)
+        var slot = TimeSlotInput.ToSlot(command.StartsAt, command.EndsAt, command.IsAllDay);
+        if (slot is null)
         {
             return CreateEventResult.Failure(CreateEventError.InvalidDates);
         }
-
-        var (startsAt, endsAt) = dates.Value;
 
         EventLinkInfo? linkInfo = null;
         if (command.Link is { } link)
@@ -61,7 +60,7 @@ public sealed class CreateEventService(
         }
 
         var calendarEvent = new CalendarEvent(
-            userId, command.Title, command.Description, startsAt, endsAt, command.IsAllDay, command.Link);
+            userId, command.Title, command.Description, slot.StartsAt, slot.EndsAt, slot.IsAllDay, command.Link);
 
         // Google is called before the single save so the outcome is stored with the event. If Google
         // fails, the event is kept as pending and can be synced later with SyncEventService.

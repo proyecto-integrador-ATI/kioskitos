@@ -11,6 +11,7 @@ public sealed class ProjectTask
     public const decimal MaxHours = 9999.99m;
 
     private readonly List<ProjectTaskTag> _tags = [];
+    private readonly List<TaskPlanning> _plannings = [];
 
     public Guid Id { get; private set; }
     public Guid StageId { get; private set; }
@@ -30,15 +31,10 @@ public sealed class ProjectTask
     public bool HasDeliverable { get; private set; }
     public string? Comments { get; private set; }
 
-    /// <summary>Start of the slot the task is planned in, in UTC. Null while the task is unplanned.</summary>
-    public DateTime? PlannedStart { get; private set; }
-
-    /// <summary>End of the planned slot, in UTC, after <see cref="PlannedStart"/>. Set together with it.</summary>
-    public DateTime? PlannedEnd { get; private set; }
-
-    public bool IsPlanned => PlannedStart is not null;
-
     public IReadOnlyCollection<ProjectTaskTag> Tags => _tags.AsReadOnly();
+
+    /// <summary>The blocks of time the task is planned in, in no particular order.</summary>
+    public IReadOnlyCollection<TaskPlanning> Plannings => _plannings.AsReadOnly();
 
     private ProjectTask() { } // EF Core
 
@@ -139,35 +135,37 @@ public sealed class ProjectTask
         Touch();
     }
 
-    /// <summary>Places the task in a time slot. Planning an already planned task moves it.</summary>
-    public void Plan(DateTime start, DateTime end)
+    /// <summary>
+    /// Adds a block of time to work on the task. Earlier blocks are kept: a task can be planned
+    /// several times. The status and due date are not touched.
+    /// </summary>
+    public TaskPlanning Plan(TimeSlot slot)
     {
-        // UTC only, like events, so the calendar can compare tasks and events without guessing time zones.
-        if (start.Kind != DateTimeKind.Utc || end.Kind != DateTimeKind.Utc)
-        {
-            throw new ArgumentException("The planned slot must be in UTC.");
-        }
+        var planning = new TaskPlanning(Id, slot);
+        _plannings.Add(planning);
+        Touch();
 
-        if (end <= start)
-        {
-            throw new ArgumentException("The planned slot must end after it starts.", nameof(end));
-        }
+        return planning;
+    }
 
-        PlannedStart = start;
-        PlannedEnd = end;
+    /// <summary>The block with this id, or null if the task has none.</summary>
+    public TaskPlanning? FindPlanning(Guid planningId) =>
+        _plannings.FirstOrDefault(p => p.Id == planningId);
+
+    /// <summary>
+    /// Moves one block to a new slot. The caller must check that the block exists, with
+    /// <see cref="FindPlanning"/>: an unknown id is a bug, not an expected failure.
+    /// </summary>
+    public void Reschedule(Guid planningId, TimeSlot slot)
+    {
+        GetPlanning(planningId).Reschedule(slot);
         Touch();
     }
 
-    /// <summary>Takes the task out of the calendar. Unplanning an unplanned task does nothing.</summary>
-    public void Unplan()
+    /// <summary>Removes one block. Same rule as <see cref="Reschedule"/> for an unknown id.</summary>
+    public void RemovePlanning(Guid planningId)
     {
-        if (!IsPlanned)
-        {
-            return;
-        }
-
-        PlannedStart = null;
-        PlannedEnd = null;
+        _plannings.Remove(GetPlanning(planningId));
         Touch();
     }
 
@@ -207,6 +205,10 @@ public sealed class ProjectTask
     }
 
     private void Touch() => UpdatedAt = DateTime.UtcNow;
+
+    private TaskPlanning GetPlanning(Guid planningId) =>
+        FindPlanning(planningId)
+        ?? throw new InvalidOperationException($"The task has no planning {planningId}.");
 
     private static void EnsureValidStatus(ProjectStatus status)
     {

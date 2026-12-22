@@ -1,9 +1,15 @@
 namespace Kioskitos.Application.ProjectTasks;
 
 /// <summary>
-/// Either a window of the calendar (From and To) or the unplanned list (Unplanned), never both.
+/// Exactly one list: a window of the calendar (From and To), the tasks to plan (Unplanned, with an
+/// optional Since) or every pending task (Pending).
 /// </summary>
-public sealed record UserTaskListQuery(DateTimeOffset? From, DateTimeOffset? To, bool Unplanned);
+public sealed record UserTaskListQuery(
+    DateTimeOffset? From,
+    DateTimeOffset? To,
+    bool Unplanned,
+    DateTimeOffset? Since = null,
+    bool Pending = false);
 
 public enum UserTaskListError
 {
@@ -28,8 +34,8 @@ public sealed class UserTaskQueryService(IUserTaskReader tasks)
     public static readonly TimeSpan MaxWindow = TimeSpan.FromDays(62);
 
     /// <summary>
-    /// Planned tasks of the window ordered by start, or unplanned tasks ordered by priority
-    /// (highest first), then due date (closest first, undated last), then name.
+    /// Planned blocks of the window ordered by start, or tasks (to plan or pending) ordered by
+    /// priority (highest first), then due date (closest first, undated last), then name.
     /// </summary>
     public async Task<UserTaskListResult> ListAsync(Guid userId, UserTaskListQuery query, CancellationToken ct)
     {
@@ -43,7 +49,7 @@ public sealed class UserTaskQueryService(IUserTaskReader tasks)
 
         // Sorted here and not in SQL: priority is stored as text, so the database would order it
         // alphabetically (High, Low, Medium) instead of by urgency. The lists are small.
-        var sorted = filter.UnplannedOnly
+        var sorted = filter.Kind != UserTaskListKind.Planned
             ? found
                 .OrderByDescending(t => t.Priority)
                 .ThenBy(t => t.DueDate is null)
@@ -59,12 +65,22 @@ public sealed class UserTaskQueryService(IUserTaskReader tasks)
 
     private static UserTaskFilter? ToFilter(UserTaskListQuery query)
     {
-        if (query.Unplanned)
+        var hasWindow = query.From is not null || query.To is not null;
+
+        if (query.Pending)
         {
-            return query.From is null && query.To is null ? UserTaskFilter.Unplanned : null;
+            return !hasWindow && !query.Unplanned && query.Since is null ? UserTaskFilter.Pending : null;
         }
 
-        if (query.From is not { } from || query.To is not { } to || from >= to || to - from > MaxWindow)
+        if (query.Unplanned)
+        {
+            // Without Since, now: what is over is in the past. The client sends the start of the
+            // user's day instead, because the server does not know their time zone.
+            return hasWindow ? null : UserTaskFilter.UnplannedSince(query.Since?.UtcDateTime ?? DateTime.UtcNow);
+        }
+
+        if (query.Since is not null
+            || query.From is not { } from || query.To is not { } to || from >= to || to - from > MaxWindow)
         {
             return null;
         }

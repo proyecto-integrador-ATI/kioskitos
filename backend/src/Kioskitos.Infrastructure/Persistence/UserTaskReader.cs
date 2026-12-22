@@ -20,20 +20,43 @@ public sealed class UserTaskReader(AppDbContext db) : IUserTaskReader
             where project.UserId == userId
             select new { task, stage, project, client };
 
-        if (filter.UnplannedOnly)
+        if (filter.Kind == UserTaskListKind.Planned)
         {
-            rows = rows.Where(r =>
-                r.task.PlannedStart == null
-                && !ClosedStatuses.Contains(r.task.Status)
-                && !ClosedStatuses.Contains(r.project.Status));
-        }
-        else
-        {
-            // Overlap with [From, To): a task that started before the window but ends inside it counts.
-            rows = rows.Where(r => r.task.PlannedStart < filter.To && r.task.PlannedEnd > filter.From);
+            // One row per planned block: a task planned on several days shows up once for each.
+            // Overlap with [From, To): a block that started before the window but ends inside it counts.
+            return await (
+                    from r in rows
+                    join planning in db.TaskPlannings on r.task.Id equals planning.TaskId
+                    where planning.Slot.StartsAt < filter.To && planning.Slot.EndsAt > filter.From
+                    select new UserTaskDto(
+                        r.task.Id,
+                        r.task.Name,
+                        r.project.Id,
+                        r.project.Name,
+                        r.client.Name,
+                        r.stage.IsGeneric ? null : r.stage.Id,
+                        r.stage.IsGeneric ? null : r.stage.StageName!.Name,
+                        r.task.Status,
+                        r.task.Priority,
+                        r.task.DueDate,
+                        planning.Slot.StartsAt,
+                        planning.Slot.EndsAt,
+                        planning.Id,
+                        planning.Slot.IsAllDay))
+                .ToListAsync(ct);
         }
 
-        return await rows
+        var pending = rows.Where(r =>
+            !ClosedStatuses.Contains(r.task.Status) && !ClosedStatuses.Contains(r.project.Status));
+
+        if (filter.Kind == UserTaskListKind.Unplanned)
+        {
+            // A block that ended before Since is in the past, so the task is waiting to be planned again.
+            pending = pending.Where(r =>
+                !db.TaskPlannings.Any(p => p.TaskId == r.task.Id && p.Slot.EndsAt > filter.Since));
+        }
+
+        return await pending
             .Select(r => new UserTaskDto(
                 r.task.Id,
                 r.task.Name,
@@ -45,8 +68,10 @@ public sealed class UserTaskReader(AppDbContext db) : IUserTaskReader
                 r.task.Status,
                 r.task.Priority,
                 r.task.DueDate,
-                r.task.PlannedStart,
-                r.task.PlannedEnd))
+                null,
+                null,
+                null,
+                false))
             .ToListAsync(ct);
     }
 }

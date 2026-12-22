@@ -14,15 +14,20 @@ namespace Kioskitos.API.Controllers;
 public sealed class TasksController(UserTaskQueryService queryService) : ControllerBase
 {
     /// <summary>
-    /// Either the planned tasks whose slot overlaps [from, to), ordered by start
-    /// (<c>?from=&amp;to=</c>), or the pending unplanned tasks, ordered by priority, due date and
-    /// name (<c>?unplanned=true</c>).
+    /// One of three lists:
+    /// the planned blocks that overlap [from, to), ordered by start (<c>?from=&amp;to=</c>);
+    /// the pending tasks with no block ending after <c>since</c>, by default now
+    /// (<c>?unplanned=true&amp;since=</c>, where since is the start of the user's day);
+    /// or every pending task (<c>?pending=true</c>). Both task lists are ordered by priority, due
+    /// date and name.
     /// </summary>
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<UserTaskDto>>> List(
         [FromQuery] DateTimeOffset? from,
         [FromQuery] DateTimeOffset? to,
         [FromQuery] bool unplanned,
+        [FromQuery] DateTimeOffset? since,
+        [FromQuery] bool pending,
         CancellationToken ct)
     {
         if (!User.TryGetUserId(out var userId))
@@ -30,7 +35,8 @@ public sealed class TasksController(UserTaskQueryService queryService) : Control
             return Unauthorized();
         }
 
-        var result = await queryService.ListAsync(userId, new UserTaskListQuery(from, to, unplanned), ct);
+        var result = await queryService.ListAsync(
+            userId, new UserTaskListQuery(from, to, unplanned, since, pending), ct);
 
         return result.Succeeded
             ? Ok(result.Tasks)
@@ -43,8 +49,9 @@ public sealed class TasksController(UserTaskQueryService queryService) : Control
         {
             Status = StatusCodes.Status400BadRequest,
             Title = "Could not list the tasks",
-            Detail = "Send either from and to (from before to, at most "
-                     + $"{UserTaskQueryService.MaxWindow.TotalDays} days apart) or unplanned=true, not both.",
+            Detail = "Send exactly one of: from and to (from before to, at most "
+                     + $"{UserTaskQueryService.MaxWindow.TotalDays} days apart), unplanned=true "
+                     + "(optionally with since) or pending=true.",
             Instance = HttpContext.Request.Path
         };
         problem.Extensions["errorCode"] = "invalid_query";

@@ -136,10 +136,6 @@ public sealed class CalendarEvent
         UpdatedAt = DateTime.UtcNow;
     }
 
-    /// <summary>Whether a value can be the start or end of an all-day event: 00:00 UTC.</summary>
-    public static bool IsDateOnly(DateTime value) =>
-        value.Kind == DateTimeKind.Utc && value.TimeOfDay == TimeSpan.Zero;
-
     private void SetDetails(
         string title, string? description, DateTime startsAt, DateTime endsAt, bool isAllDay, EventLink? link)
     {
@@ -160,7 +156,8 @@ public sealed class CalendarEvent
                 $"The event description cannot exceed {DescriptionMaxLength} characters.", nameof(description));
         }
 
-        EnsureValidDates(startsAt, endsAt, isAllDay);
+        // TimeSlot holds the date rules. Its parts stay as columns because EF cannot index a complex property.
+        var slot = new TimeSlot(startsAt, endsAt, isAllDay);
 
         // Validated before anything changes, so an invalid link leaves the event as it was.
         if (link is { } value)
@@ -170,9 +167,9 @@ public sealed class CalendarEvent
 
         Title = title.Trim();
         Description = normalizedDescription;
-        StartsAt = startsAt;
-        EndsAt = endsAt;
-        IsAllDay = isAllDay;
+        StartsAt = slot.StartsAt;
+        EndsAt = slot.EndsAt;
+        IsAllDay = slot.IsAllDay;
         SetLink(link);
     }
 
@@ -207,24 +204,6 @@ public sealed class CalendarEvent
             case EventLinkType.Stage: StageId = value.Id; break;
             case EventLinkType.Task: TaskId = value.Id; break;
             default: throw new ArgumentOutOfRangeException(nameof(link), value.Type, "Invalid link type.");
-        }
-    }
-
-    private static void EnsureValidDates(DateTime startsAt, DateTime endsAt, bool isAllDay)
-    {
-        if (startsAt.Kind != DateTimeKind.Utc || endsAt.Kind != DateTimeKind.Utc)
-        {
-            throw new ArgumentException("The event dates must be in UTC.");
-        }
-
-        if (endsAt <= startsAt)
-        {
-            throw new ArgumentException("The event must end after it starts.", nameof(endsAt));
-        }
-
-        if (isAllDay && (!IsDateOnly(startsAt) || !IsDateOnly(endsAt)))
-        {
-            throw new ArgumentException("All-day events start and end at 00:00 UTC.");
         }
     }
 }

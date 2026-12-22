@@ -22,6 +22,7 @@ public sealed class TasksEndpointTests(KioskitosWebApplicationFactory factory)
 
     [Theory]
     [InlineData("/api/tasks?unplanned=true")]
+    [InlineData("/api/tasks?pending=true")]
     [InlineData("/api/tasks?from=2026-12-14T03:00:00Z&to=2026-12-21T03:00:00Z")]
     public async Task List_WithoutJwt_ReturnsUnauthorized(string route)
     {
@@ -31,13 +32,14 @@ public sealed class TasksEndpointTests(KioskitosWebApplicationFactory factory)
     }
 
     [Fact]
-    public async Task List_Window_ReturnsTheTasksWithEnumsAsText()
+    public async Task List_Window_ReturnsTheBlocksWithEnumsAsText()
     {
         var stageId = Guid.NewGuid();
+        var planningId = Guid.NewGuid();
         _reader.Rows.Add((_user.Id, new UserTaskDto(
             Guid.NewGuid(), "Bocetar logotipo", Guid.NewGuid(), "Identidad visual", "Luna Café", stageId, "Propuestas",
             ProjectStatus.InProgress, TaskPriority.High, new DateOnly(2026, 12, 18),
-            Monday.AddDays(2).AddHours(7), Monday.AddDays(2).AddHours(9)), ProjectStatus.InProgress));
+            Monday.AddDays(2).AddHours(7), Monday.AddDays(2).AddHours(9), planningId, false), ProjectStatus.InProgress));
 
         // Montevideo midnights. A negative offset travels as is; a positive one must send "+" as %2B,
         // because a raw "+" in a query string means a space.
@@ -55,6 +57,8 @@ public sealed class TasksEndpointTests(KioskitosWebApplicationFactory factory)
         Assert.Equal("High", task.GetProperty("priority").GetString());
         Assert.Equal("2026-12-18", task.GetProperty("dueDate").GetString());
         Assert.Equal("2026-12-16T10:00:00Z", task.GetProperty("plannedStart").GetString());
+        Assert.Equal(planningId, task.GetProperty("planningId").GetGuid());
+        Assert.False(task.GetProperty("isAllDay").GetBoolean());
         Assert.Equal(Monday, _reader.LastFilter!.From);
     }
 
@@ -63,17 +67,36 @@ public sealed class TasksEndpointTests(KioskitosWebApplicationFactory factory)
     {
         UserTaskDto Unplanned(string name, TaskPriority priority) => new(
             Guid.NewGuid(), name, Guid.NewGuid(), "Sitio web", "Estudio Sur", null, null,
-            ProjectStatus.Planning, priority, null, null, null);
+            ProjectStatus.Planning, priority, null, null, null, null, false);
         _reader.Rows.Add((_user.Id, Unplanned("Ordenar archivos", TaskPriority.Low), ProjectStatus.InProgress));
         _reader.Rows.Add((_user.Id, Unplanned("Banner", TaskPriority.High), ProjectStatus.InProgress));
 
-        var response = await CreateClient().GetAsync("/api/tasks?unplanned=true");
+        // Start of the 22nd in Montevideo, with "-" as is (see the window test for "+").
+        var response = await CreateClient().GetAsync("/api/tasks?unplanned=true&since=2026-12-22T00:00:00-03:00");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(["Banner", "Ordenar archivos"], json.EnumerateArray().Select(t => t.GetProperty("name").GetString()));
         Assert.Equal(JsonValueKind.Null, json[0].GetProperty("stageName").ValueKind);
         Assert.Equal(JsonValueKind.Null, json[0].GetProperty("plannedStart").ValueKind);
+        Assert.Equal(JsonValueKind.Null, json[0].GetProperty("planningId").ValueKind);
+        Assert.Equal(UserTaskListKind.Unplanned, _reader.LastFilter!.Kind);
+        Assert.Equal(new DateTime(2026, 12, 22, 3, 0, 0, DateTimeKind.Utc), _reader.LastFilter.Since);
+    }
+
+    [Fact]
+    public async Task List_Pending_AsksForEveryPendingTask()
+    {
+        _reader.Rows.Add((_user.Id, new UserTaskDto(
+            Guid.NewGuid(), "Banner", Guid.NewGuid(), "Sitio web", "Estudio Sur", null, null,
+            ProjectStatus.InProgress, TaskPriority.High, null, null, null, null, false), ProjectStatus.InProgress));
+
+        var response = await CreateClient().GetAsync("/api/tasks?pending=true");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Banner", Assert.Single(json.EnumerateArray()).GetProperty("name").GetString());
+        Assert.Equal(UserTaskListKind.Pending, _reader.LastFilter!.Kind);
     }
 
     [Theory]
@@ -82,6 +105,9 @@ public sealed class TasksEndpointTests(KioskitosWebApplicationFactory factory)
     [InlineData("/api/tasks?from=2026-12-21T03:00:00Z&to=2026-12-14T03:00:00Z")]
     [InlineData("/api/tasks?from=2026-01-01T00:00:00Z&to=2026-12-31T00:00:00Z")]
     [InlineData("/api/tasks?unplanned=true&from=2026-12-14T03:00:00Z&to=2026-12-21T03:00:00Z")]
+    [InlineData("/api/tasks?since=2026-12-22T03:00:00Z")]
+    [InlineData("/api/tasks?pending=true&unplanned=true")]
+    [InlineData("/api/tasks?pending=true&since=2026-12-22T03:00:00Z")]
     public async Task List_WithInvalidFilters_ReturnsInvalidQuery(string route)
     {
         var response = await CreateClient().GetAsync(route);
@@ -95,6 +121,7 @@ public sealed class TasksEndpointTests(KioskitosWebApplicationFactory factory)
     [Theory]
     [InlineData("/api/tasks?from=yesterday&to=2026-12-21T03:00:00Z")]
     [InlineData("/api/tasks?unplanned=maybe")]
+    [InlineData("/api/tasks?unplanned=true&since=today")]
     public async Task List_WithUnreadableValues_ReturnsBadRequest(string route)
     {
         var response = await CreateClient().GetAsync(route);

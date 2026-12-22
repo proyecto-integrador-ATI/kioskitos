@@ -48,6 +48,7 @@ builder.Services.AddScoped<ProjectTaskQueryService>();
 builder.Services.AddScoped<UserTaskQueryService>();
 builder.Services.AddScoped<UpdateProjectTaskService>();
 builder.Services.AddScoped<DeleteProjectTaskService>();
+builder.Services.AddScoped<TaskPlanningService>();
 builder.Services.AddScoped<TagService>();
 builder.Services.AddScoped<StageNameService>();
 builder.Services.AddScoped<UserProfileService>();

@@ -63,12 +63,51 @@ public sealed class TasksDatabaseTests(KioskitosWebApplicationFactory factory)
     }
 
     [RequiresDatabaseFact]
-    public async Task ListUnplanned_ReturnsOnlyPendingTasksOfOpenProjects()
+    public async Task ListPlanned_TaskWithSeveralBlocks_ComesOncePerBlockInTheWindow()
     {
+        var seed = new Seed();
+        var task = seed.AddTask(seed.Design, "Varios días", WeekStart.AddDays(1), hours: 2);
+        var allDay = WeekStart.Date.AddDays(3);
+        task.Plan(new TimeSlot(allDay, allDay.AddDays(1), true));
+        task.Plan(new TimeSlot(WeekEnd.AddDays(1), WeekEnd.AddDays(1).AddHours(1), false)); // next week
+        await seed.SaveAsync(factory);
+
+        try
+        {
+            var found = await ReadAsync(seed.User.Id, UserTaskFilter.PlannedBetween(WeekStart, WeekEnd));
+
+            Assert.All(found, t => Assert.Equal(task.Id, t.Id));
+            Assert.Equal(
+                new DateTime?[] { WeekStart.AddDays(1), allDay }.Order(),
+                found.Select(t => t.PlannedStart).Order());
+
+            var allDayRow = found.Single(t => t.PlannedStart == allDay);
+            Assert.True(allDayRow.IsAllDay);
+            Assert.Equal(allDayRow.PlanningId, task.Plannings.Single(p => p.Slot.IsAllDay).Id);
+            Assert.False(found.Single(t => t.PlannedStart == WeekStart.AddDays(1)).IsAllDay);
+        }
+        finally
+        {
+            await seed.CleanUpAsync(factory);
+        }
+    }
+
+    [RequiresDatabaseFact]
+    public async Task ListUnplanned_ReturnsPendingTasksWithNothingPlannedFromSince()
+    {
+        // "Today" starts on Thursday at 00:00 in Montevideo.
+        var today = WeekStart.AddDays(3);
         var seed = new Seed();
         var pending = seed.AddTask(seed.Design, "Pendiente");
         var blocked = seed.AddTask(seed.Generic, "Bloqueada", status: ProjectStatus.Blocked);
-        seed.AddTask(seed.Design, "Planificada", WeekStart);
+        var onlyPast = seed.AddTask(seed.Design, "Solo bloques pasados", WeekStart.AddHours(10), hours: 2);
+        onlyPast.Plan(new TimeSlot(WeekStart.AddDays(1).AddHours(10), WeekStart.AddDays(1).AddHours(12), false));
+        var endsAsTodayStarts = seed.AddTask(seed.Design, "Termina justo al empezar hoy", today.AddHours(-2), hours: 2);
+        seed.AddTask(seed.Design, "Bloque hoy", today.AddHours(10), hours: 2);
+        seed.AddTask(seed.Design, "Empezó ayer y termina hoy", today.AddHours(-1), hours: 2);
+        seed.AddTask(seed.Design, "Bloque la semana que viene", WeekEnd.AddHours(10));
+        var pastAndFuture = seed.AddTask(seed.Design, "Uno pasado y uno futuro", WeekStart.AddHours(10));
+        pastAndFuture.Plan(new TimeSlot(WeekEnd.AddHours(10), WeekEnd.AddHours(11), false));
         seed.AddTask(seed.Design, "Terminada", status: ProjectStatus.Finished);
         seed.AddTask(seed.Design, "Descartada", status: ProjectStatus.Discarded);
         seed.AddTask(seed.ClosedProjectStage, "De proyecto terminado");
@@ -77,9 +116,40 @@ public sealed class TasksDatabaseTests(KioskitosWebApplicationFactory factory)
 
         try
         {
-            var found = await ReadAsync(seed.User.Id, UserTaskFilter.Unplanned);
+            var found = await ReadAsync(seed.User.Id, UserTaskFilter.UnplannedSince(today));
 
-            Assert.Equal(new[] { pending.Id, blocked.Id }.Order(), found.Select(t => t.Id).Order());
+            Assert.Equal(
+                new[] { pending.Id, blocked.Id, onlyPast.Id, endsAsTodayStarts.Id }.Order(),
+                found.Select(t => t.Id).Order());
+            Assert.All(found, t =>
+            {
+                Assert.Null(t.PlanningId);
+                Assert.Null(t.PlannedStart);
+            });
+        }
+        finally
+        {
+            await seed.CleanUpAsync(factory);
+        }
+    }
+
+    [RequiresDatabaseFact]
+    public async Task ListPending_ReturnsEveryPendingTaskOnceWhateverItsBlocks()
+    {
+        var seed = new Seed();
+        var unplanned = seed.AddTask(seed.Design, "Sin bloques");
+        var planned = seed.AddTask(seed.Generic, "Con dos bloques", WeekStart.AddHours(10));
+        planned.Plan(new TimeSlot(WeekEnd.AddHours(10), WeekEnd.AddHours(11), false));
+        seed.AddTask(seed.Design, "Terminada", WeekStart.AddHours(10), status: ProjectStatus.Finished);
+        seed.AddTask(seed.ClosedProjectStage, "De proyecto terminado");
+        seed.AddTask(seed.Foreign, "Ajena");
+        await seed.SaveAsync(factory);
+
+        try
+        {
+            var found = await ReadAsync(seed.User.Id, UserTaskFilter.Pending);
+
+            Assert.Equal(new[] { unplanned.Id, planned.Id }.Order(), found.Select(t => t.Id).Order());
         }
         finally
         {
@@ -137,7 +207,7 @@ public sealed class TasksDatabaseTests(KioskitosWebApplicationFactory factory)
             var task = new ProjectTask(stage.Id, name, null, null, null, false, null, status, TaskPriority.High);
             if (start is { } s)
             {
-                task.Plan(s, s.AddHours(hours));
+                task.Plan(new TimeSlot(s, s.AddHours(hours), false));
             }
 
             _tasks.Add(task);

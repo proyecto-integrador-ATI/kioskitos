@@ -20,7 +20,7 @@ public sealed class UserTaskQueryServiceTests
         double hours = 1,
         ProjectStatus status = ProjectStatus.Planning) =>
         new(Guid.NewGuid(), name, Guid.NewGuid(), "Identidad visual", "Luna Café", null, null, status, priority,
-            dueDate, plannedStart, plannedStart?.AddHours(hours));
+            dueDate, plannedStart, plannedStart?.AddHours(hours), plannedStart is null ? null : Guid.NewGuid(), false);
 
     private void Add(UserTaskDto task, Guid? userId = null, ProjectStatus projectStatus = ProjectStatus.InProgress) =>
         _reader.Rows.Add((userId ?? UserId, task, projectStatus));
@@ -28,8 +28,11 @@ public sealed class UserTaskQueryServiceTests
     private Task<UserTaskListResult> Week() =>
         Service().ListAsync(UserId, new UserTaskListQuery(Monday, Monday.AddDays(7), false), CancellationToken.None);
 
-    private Task<UserTaskListResult> Unplanned() =>
-        Service().ListAsync(UserId, new UserTaskListQuery(null, null, true), CancellationToken.None);
+    private Task<UserTaskListResult> Unplanned(DateTimeOffset? since = null) =>
+        Service().ListAsync(UserId, new UserTaskListQuery(null, null, true, since), CancellationToken.None);
+
+    private Task<UserTaskListResult> Pending() =>
+        Service().ListAsync(UserId, new UserTaskListQuery(null, null, false, Pending: true), CancellationToken.None);
 
     [Fact]
     public async Task List_Window_PassesUtcBoundsAndSortsByStart()
@@ -43,7 +46,7 @@ public sealed class UserTaskQueryServiceTests
 
         Assert.True(result.Succeeded);
         Assert.Equal(["Relevar referencias", "Banner", "Bocetos web"], result.Tasks!.Select(t => t.Name));
-        Assert.False(_reader.LastFilter!.UnplannedOnly);
+        Assert.Equal(UserTaskListKind.Planned, _reader.LastFilter!.Kind);
         Assert.Equal(Monday.UtcDateTime, _reader.LastFilter.From);
         Assert.Equal(DateTimeKind.Utc, _reader.LastFilter.From!.Value.Kind);
         Assert.Equal(Monday.UtcDateTime.AddDays(7), _reader.LastFilter.To);
@@ -88,7 +91,7 @@ public sealed class UserTaskQueryServiceTests
         var result = await Unplanned();
 
         Assert.True(result.Succeeded);
-        Assert.True(_reader.LastFilter!.UnplannedOnly);
+        Assert.Equal(UserTaskListKind.Unplanned, _reader.LastFilter!.Kind);
         Assert.Equal(
             ["Ajustar manual", "Banner para redes", "Armar paleta", "maquetar contacto", "Preparar manual",
                 "Sin fecha media", "Ordenar archivos"],
@@ -109,23 +112,68 @@ public sealed class UserTaskQueryServiceTests
         Assert.Equal(["Pendiente"], result.Tasks!.Select(t => t.Name));
     }
 
-    public static TheoryData<DateTimeOffset?, DateTimeOffset?, bool> InvalidQueries => new()
+    [Fact]
+    public async Task List_UnplannedWithSince_PassesItInUtc()
     {
-        { null, null, false },                                      // no filter at all
-        { Monday, null, false },                                    // half a window
-        { null, Monday, false },
-        { Monday, Monday, false },                                  // empty window
-        { Monday.AddDays(7), Monday, false },                       // reversed window
-        { Monday, Monday.AddDays(62).AddSeconds(1), false },        // longer than the cap
-        { Monday, Monday.AddDays(7), true },                        // window and unplanned together
+        var startOfDayInMontevideo = new DateTimeOffset(2026, 12, 22, 0, 0, 0, TimeSpan.FromHours(-3));
+
+        var result = await Unplanned(startOfDayInMontevideo);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(new DateTime(2026, 12, 22, 3, 0, 0, DateTimeKind.Utc), _reader.LastFilter!.Since);
+        Assert.Equal(DateTimeKind.Utc, _reader.LastFilter.Since!.Value.Kind);
+    }
+
+    [Fact]
+    public async Task List_UnplannedWithoutSince_UsesNow()
+    {
+        var before = DateTime.UtcNow;
+
+        await Unplanned();
+
+        var since = _reader.LastFilter!.Since!.Value;
+        Assert.InRange(since, before, DateTime.UtcNow);
+        Assert.Equal(DateTimeKind.Utc, since.Kind);
+    }
+
+    [Fact]
+    public async Task List_Pending_SortsLikeTheUnplannedList()
+    {
+        Add(Task("Ordenar archivos", TaskPriority.Low));
+        Add(Task("Banner para redes", TaskPriority.High, new DateOnly(2026, 12, 14)));
+        Add(Task("Armar paleta", TaskPriority.Medium));
+
+        var result = await Pending();
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(UserTaskListKind.Pending, _reader.LastFilter!.Kind);
+        Assert.Null(_reader.LastFilter.Since);
+        Assert.Equal(["Banner para redes", "Armar paleta", "Ordenar archivos"], result.Tasks!.Select(t => t.Name));
+    }
+
+    public static TheoryData<DateTimeOffset?, DateTimeOffset?, bool, DateTimeOffset?, bool> InvalidQueries => new()
+    {
+        { null, null, false, null, false },                                 // no filter at all
+        { Monday, null, false, null, false },                               // half a window
+        { null, Monday, false, null, false },
+        { Monday, Monday, false, null, false },                             // empty window
+        { Monday.AddDays(7), Monday, false, null, false },                  // reversed window
+        { Monday, Monday.AddDays(62).AddSeconds(1), false, null, false },   // longer than the cap
+        { Monday, Monday.AddDays(7), true, null, false },                   // window and unplanned together
+        { Monday, Monday.AddDays(7), false, Monday, false },                // since only goes with unplanned
+        { null, null, false, Monday, false },
+        { null, null, true, null, true },                                   // pending and unplanned together
+        { Monday, Monday.AddDays(7), false, null, true },                   // pending and window together
+        { null, null, false, Monday, true },                                // pending takes no since
     };
 
     [Theory]
     [MemberData(nameof(InvalidQueries))]
     public async Task List_WithInvalidQuery_ReturnsInvalidQueryWithoutReading(
-        DateTimeOffset? from, DateTimeOffset? to, bool unplanned)
+        DateTimeOffset? from, DateTimeOffset? to, bool unplanned, DateTimeOffset? since, bool pending)
     {
-        var result = await Service().ListAsync(UserId, new UserTaskListQuery(from, to, unplanned), CancellationToken.None);
+        var result = await Service().ListAsync(
+            UserId, new UserTaskListQuery(from, to, unplanned, since, pending), CancellationToken.None);
 
         Assert.Equal(UserTaskListError.InvalidQuery, result.Error);
         Assert.Null(_reader.LastFilter);
