@@ -32,7 +32,7 @@ public interface IProjectTaskRepository
 
     /// <summary>
     /// Like <see cref="SaveChangesAsync"/>, but returns false (and discards the pending changes)
-    /// when a tag already exists because another request just saved it.
+    /// when another request just saved the same tag, or removed the task or one of its blocks.
     /// </summary>
     Task<bool> TrySaveChangesAsync(CancellationToken ct);
 }

@@ -294,4 +294,27 @@ public sealed class TaskPlanningServiceTests
         Assert.Equal(TaskPlanningError.TaskNotFound, result.Error);
         Assert.Single(foreignTask.Plannings);
     }
+
+    [Fact]
+    public async Task Remove_WhenTheBlockWasJustRemoved_ReturnsPlanningNotFound()
+    {
+        var (project, task, removed, _) = await PlannedTwice();
+        _tasks.FailNextSaveWithNameConflict = true;
+
+        var result = await Remove(project, task.Id, removed.Id);
+
+        Assert.Equal(TaskPlanningError.PlanningNotFound, result.Error);
+    }
+
+    [Fact]
+    public async Task Plan_WhenTheTaskWasJustDeleted_ReturnsTaskNotFound()
+    {
+        var project = SavedProject();
+        var task = await SavedTask(project);
+        _tasks.FailNextSaveWithNameConflict = true;
+
+        var result = await Plan(project, task.Id, new PlanTaskCommand(Start, Start.AddHours(1), false));
+
+        Assert.Equal(TaskPlanningError.TaskNotFound, result.Error);
+    }
 }

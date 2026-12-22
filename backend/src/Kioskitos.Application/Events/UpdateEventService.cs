@@ -1,3 +1,4 @@
+using Kioskitos.Application.Common;
 using Kioskitos.Domain.Entities;
 
 namespace Kioskitos.Application.Events;
@@ -50,13 +51,11 @@ public sealed class UpdateEventService(
             return UpdateEventResult.Failure(UpdateEventError.InvalidData);
         }
 
-        var dates = EventRules.ToUtcDates(command.StartsAt, command.EndsAt, command.IsAllDay);
-        if (dates is null)
+        var slot = TimeSlotInput.ToSlot(command.StartsAt, command.EndsAt, command.IsAllDay);
+        if (slot is null)
         {
             return UpdateEventResult.Failure(UpdateEventError.InvalidDates);
         }
-
-        var (startsAt, endsAt) = dates.Value;
 
         // Another user's event is reported as not found.
         var calendarEvent = await events.FindForUpdateAsync(userId, eventId, ct);
@@ -77,7 +76,7 @@ public sealed class UpdateEventService(
         }
 
         calendarEvent.Update(
-            command.Title, command.Description, startsAt, endsAt, command.IsAllDay, command.Link);
+            command.Title, command.Description, slot.StartsAt, slot.EndsAt, slot.IsAllDay, command.Link);
 
         // As when creating: Google first, then a single save with the outcome. The edit is kept even
         // when Google fails; the event is then pending until a retry reaches Google.

@@ -103,6 +103,35 @@ public sealed class TaskPlanningsDatabaseTests(KioskitosWebApplicationFactory fa
         }
     }
 
+    [RequiresDatabaseFact]
+    public async Task Remove_TheSameBlockTwiceAtOnce_ReturnsNotFoundForTheSecond()
+    {
+        var seed = await SeedAsync();
+        try
+        {
+            var client = ClientFor(seed.User);
+            var plannings = $"/api/projects/{seed.Project.Id}/tasks/{seed.Task.Id}/plannings";
+
+            // Several rounds, because the requests do not always overlap.
+            for (var round = 0; round < 5; round++)
+            {
+                var created = await client.PostAsJsonAsync(plannings, new { startsAt = "2026-12-24T00:00:00Z", isAllDay = true });
+                var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+                var responses = await Task.WhenAll(
+                    client.DeleteAsync($"{plannings}/{id}"), client.DeleteAsync($"{plannings}/{id}"));
+
+                Assert.Equal(
+                    [HttpStatusCode.NoContent, HttpStatusCode.NotFound],
+                    responses.Select(r => r.StatusCode).Order());
+            }
+        }
+        finally
+        {
+            await CleanUpAsync(seed.User);
+        }
+    }
+
     private sealed record Seed(User User, Project Project, ProjectTask Task);
 
     private async Task<Seed> SeedAsync()

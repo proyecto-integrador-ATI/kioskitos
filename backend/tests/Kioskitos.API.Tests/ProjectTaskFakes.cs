@@ -16,7 +16,7 @@ internal sealed class InMemoryProjectTaskRepository(InMemoryProjectRepository? p
     public List<ProjectTask> Saved { get; } = [];
     public int SaveChangesCalls { get; private set; }
 
-    /// <summary>When true, the next TrySaveChangesAsync fails as if another request had just saved the same tag.</summary>
+    /// <summary>When true, the next TrySaveChangesAsync fails as if another request had just saved the same tag or removed the same row.</summary>
     public bool FailNextSaveWithNameConflict { get; set; }
 
     public Task AddAsync(ProjectTask task, CancellationToken ct)

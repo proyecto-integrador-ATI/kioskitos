@@ -23,7 +23,12 @@ public sealed class TaskPlanningsController(TaskPlanningService planningService)
             return Unauthorized();
         }
 
-        var command = new PlanTaskCommand(request.StartsAt!.Value, request.EndsAt, request.IsAllDay);
+        if (request.StartsAt is not { } startsAt)
+        {
+            return PlanningProblem(TaskPlanningError.InvalidSlot, "Could not plan the task");
+        }
+
+        var command = new PlanTaskCommand(startsAt, request.EndsAt, request.IsAllDay);
         var result = await planningService.PlanAsync(userId, projectId, taskId, command, ct);
 
         // There is no endpoint for a single block: the location is the task, whose detail lists them.
@@ -45,7 +50,12 @@ public sealed class TaskPlanningsController(TaskPlanningService planningService)
             return Unauthorized();
         }
 
-        var command = new PlanTaskCommand(request.StartsAt!.Value, request.EndsAt, request.IsAllDay);
+        if (request.StartsAt is not { } startsAt)
+        {
+            return PlanningProblem(TaskPlanningError.InvalidSlot, "Could not move the planned block");
+        }
+
+        var command = new PlanTaskCommand(startsAt, request.EndsAt, request.IsAllDay);
         var result = await planningService.RescheduleAsync(userId, projectId, taskId, planningId, command, ct);
 
         return result.Succeeded
@@ -79,7 +89,7 @@ public sealed class TaskPlanningsController(TaskPlanningService planningService)
             _ => (
                 StatusCodes.Status400BadRequest,
                 "invalid_slot",
-                "The block must end after it starts; all-day blocks start and end at 00:00 UTC.")
+                "The block needs a start and must end after it; all-day blocks start and end at 00:00 UTC.")
         };
 
         var problem = new ProblemDetails

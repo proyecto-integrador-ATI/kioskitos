@@ -38,7 +38,8 @@ public sealed class ProjectTaskRepository(AppDbContext db) : IProjectTaskReposit
             await db.SaveChangesAsync(ct);
             return true;
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException
+                                           || ex.InnerException is PostgresException
                                            {
                                                SqlState: PostgresErrorCodes.UniqueViolation
                                            })

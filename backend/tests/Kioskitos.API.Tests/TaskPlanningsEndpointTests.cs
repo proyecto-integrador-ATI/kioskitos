@@ -97,6 +97,8 @@ public sealed class TaskPlanningsEndpointTests : IClassFixture<KioskitosWebAppli
             new { endsAt = "2026-12-23T13:00:00Z", isAllDay = false });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_slot", problem.GetProperty("errorCode").GetString());
         Assert.Empty(task.Plannings);
     }
 

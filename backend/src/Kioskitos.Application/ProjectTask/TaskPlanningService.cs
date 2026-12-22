@@ -57,9 +57,11 @@ public sealed class TaskPlanningService(
         }
 
         var planning = task.Plan(slot);
-        await tasks.SaveChangesAsync(ct);
 
-        return TaskPlanningResult.Success(planning.ToDto());
+        // Adding a block can only fail if the task was just deleted.
+        return await tasks.TrySaveChangesAsync(ct)
+            ? TaskPlanningResult.Success(planning.ToDto())
+            : TaskPlanningResult.Failure(TaskPlanningError.TaskNotFound);
     }
 
     /// <summary>
@@ -88,9 +90,10 @@ public sealed class TaskPlanningService(
         }
 
         task.Reschedule(planningId, slot);
-        await tasks.SaveChangesAsync(ct);
 
-        return TaskPlanningResult.Success(planning.ToDto());
+        return await tasks.TrySaveChangesAsync(ct)
+            ? TaskPlanningResult.Success(planning.ToDto())
+            : await RemovedMeanwhileAsync(userId, projectId, taskId, ct);
     }
 
     /// <summary>
@@ -112,10 +115,18 @@ public sealed class TaskPlanningService(
         }
 
         task.RemovePlanning(planningId);
-        await tasks.SaveChangesAsync(ct);
 
-        return TaskPlanningResult.Success();
+        return await tasks.TrySaveChangesAsync(ct)
+            ? TaskPlanningResult.Success()
+            : await RemovedMeanwhileAsync(userId, projectId, taskId, ct);
     }
+
+    // Another request removed the block, or the whole task, between our read and our save.
+    private async Task<TaskPlanningResult> RemovedMeanwhileAsync(
+        Guid userId, Guid projectId, Guid taskId, CancellationToken ct) =>
+        TaskPlanningResult.Failure(await FindInProjectAsync(userId, projectId, taskId, ct) is null
+            ? TaskPlanningError.TaskNotFound
+            : TaskPlanningError.PlanningNotFound);
 
     // The task must be in one of the stages of that project of the user.
     private async Task<ProjectTask?> FindInProjectAsync(
