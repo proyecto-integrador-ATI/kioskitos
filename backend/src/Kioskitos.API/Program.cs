@@ -9,6 +9,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Kioskitos.Application.GoogleCalendar;
 using Kioskitos.Application.Clients;
+using Kioskitos.Application.ProjectProgress;
 using Kioskitos.Application.Projects;
 using Kioskitos.Application.StageNames;
 using Kioskitos.Application.Tags;
@@ -58,6 +59,7 @@ builder.Services.AddScoped<UpdateEventService>();
 builder.Services.AddScoped<SyncEventService>();
 builder.Services.AddScoped<EventQueryService>();
 builder.Services.AddScoped<DeleteEventService>();
+builder.Services.AddScoped<ProjectProgressService>();
 
 builder.Services
     .AddOptions<JwtOptions>()

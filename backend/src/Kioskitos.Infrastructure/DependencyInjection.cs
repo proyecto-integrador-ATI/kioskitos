@@ -9,6 +9,7 @@ using Kioskitos.Application.GoogleCalendar;
 using Kioskitos.Infrastructure.GoogleCalendar;
 using Microsoft.AspNetCore.DataProtection;
 using Kioskitos.Application.Clients;
+using Kioskitos.Application.ProjectProgress;
 using Kioskitos.Application.Projects;
 using Kioskitos.Application.StageNames;
 using Kioskitos.Application.Tags;
@@ -62,6 +63,7 @@ public static class DependencyInjection
         services.AddScoped<IUserTaskReader, UserTaskReader>();
         services.AddScoped<ICalendarEventRepository, CalendarEventRepository>();
         services.AddScoped<IEventLinkResolver, EventLinkResolver>();
+        services.AddScoped<IProjectProgressReader, ProjectProgressReader>();
 
         return services;
     }
