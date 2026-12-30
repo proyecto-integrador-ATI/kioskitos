@@ -42,7 +42,8 @@ public sealed class UserTaskReader(AppDbContext db) : IUserTaskReader
                         planning.Slot.StartsAt,
                         planning.Slot.EndsAt,
                         planning.Id,
-                        planning.Slot.IsAllDay))
+                        planning.Slot.IsAllDay,
+                        r.task.EstimatedHours))
                 .ToListAsync(ct);
         }
 
@@ -71,7 +72,8 @@ public sealed class UserTaskReader(AppDbContext db) : IUserTaskReader
                 null,
                 null,
                 null,
-                false))
+                false,
+                r.task.EstimatedHours))
             .ToListAsync(ct);
     }
 }

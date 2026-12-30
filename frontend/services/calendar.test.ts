@@ -10,11 +10,14 @@ import {
   formatTimeRange,
   HOUR_HEIGHT,
   hourRange,
+  isAllDayItem,
+  isBannerItem,
   isMultiDaySpan,
   itemsOfDay,
   layoutColumns,
   longDayLabel,
   MIN_BLOCK_HEIGHT,
+  minutesAt,
   periodLabel,
   shiftAnchor,
   startOfWeek,
@@ -243,6 +246,9 @@ describe("toCalendarItems and itemsOfDay", () => {
     dueDate: null,
     plannedStart: start?.toISOString() ?? null,
     plannedEnd: start ? new Date(start.getTime() + 3_600_000).toISOString() : null,
+    planningId: start ? `block-${id}` : null,
+    isAllDay: false,
+    estimatedHours: null,
   });
   const event = (id: string, startsAt: string, endsAt: string, isAllDay: boolean) =>
     ({ id, title: id, startsAt, endsAt, isAllDay }) as CalendarEvent;
@@ -264,6 +270,24 @@ describe("toCalendarItems and itemsOfDay", () => {
       "meeting",
       "late",
     ]);
+  });
+
+  it("gives each block of a task its own item, and puts all-day blocks with the all-day items", () => {
+    const allDay: UserTask = {
+      ...task("logo", null),
+      plannedStart: "2026-12-11T00:00:00Z",
+      plannedEnd: "2026-12-12T00:00:00Z",
+      planningId: "b2",
+      isAllDay: true,
+    };
+    const items = toCalendarItems([{ ...task("logo", at(10, 9)), planningId: "b1" }, allDay], []);
+
+    expect(items.map((i) => i.id)).toEqual(["task-b1", "task-b2"]);
+    expect(itemsOfDay(items, at(10)).map((i) => i.id)).toEqual(["task-b1"]);
+    // Read in UTC: in Montevideo the local date of 00:00 UTC is the day before.
+    expect(itemsOfDay(items, at(11)).map((i) => i.id)).toEqual(["task-b2"]);
+    expect(isAllDayItem(items[1])).toBe(true);
+    expect(isBannerItem(items[1])).toBe(true);
   });
 });
 
@@ -339,3 +363,11 @@ describe("weekRowLayout", () => {
   });
 });
 
+describe("minutesAt", () => {
+  it("snaps the pointer down to the half hour, inside the day", () => {
+    expect(minutesAt(0, 8)).toBe(8 * 60);
+    expect(minutesAt(HOUR_HEIGHT * 2 + 10, 8)).toBe(10 * 60);
+    expect(minutesAt(HOUR_HEIGHT * 2.6, 8)).toBe(10 * 60 + 30);
+    expect(minutesAt(HOUR_HEIGHT * 40, 8)).toBe(23 * 60 + 30);
+  });
+});

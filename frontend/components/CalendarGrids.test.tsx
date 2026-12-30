@@ -30,6 +30,9 @@ const task = (id: string, name: string, day: number, from: number, to: number): 
   dueDate: null,
   plannedStart: local(day, from),
   plannedEnd: local(day, to),
+  planningId: "b1",
+  isAllDay: false,
+  estimatedHours: null,
 });
 
 const event = (id: string, title: string, startsAt: string, endsAt: string, isAllDay = false): CalendarEvent => ({

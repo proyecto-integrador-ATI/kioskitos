@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import {
   bannerLayout,
   blockGeometry,
@@ -9,12 +10,15 @@ import {
   isSameDay,
   layoutColumns,
   longDayLabel,
+  minutesAt,
   WEEKDAY_LABELS,
   type CalendarItem,
 } from "../services/calendar";
+import type { CalendarEvent } from "../services/events";
 import type { UserTask } from "../services/tasks";
 import { CalendarEventBlock } from "./CalendarEventBlock";
 import { CalendarTaskBlock } from "./CalendarTaskBlock";
+import { allowTaskDrop, droppedTaskKey } from "./calendarDrop";
 
 // Hour gutter + 7 equal day columns (Figma: 56 px + 7 × 104 px).
 const COLUMNS = "grid grid-cols-[56px_repeat(7,minmax(0,1fr))]";
@@ -31,14 +35,38 @@ type CalendarWeekGridProps = {
   /** Current time: marks today's column and draws the "now" line. */
   now: Date;
   onOpenTask: (task: UserTask) => void;
+  /** Opens an event's summary; without it event blocks link to the event page. */
+  onOpenEvent?: (event: CalendarEvent) => void;
+  /** A click on an empty part of the grid: the day and the half hour, or null in the "all day" row. */
+  onSelectSlot?: (day: Date, startMinutes: number | null) => void;
+  /** A task from "Tareas por planificar" dropped on the grid ("projectId:taskId"). */
+  onDropTask?: (taskKey: string, day: Date, startMinutes: number | null) => void;
 };
+
+/** Whether a click landed on an empty part of the grid, not on a block. */
+const onEmptySpace = (e: MouseEvent) => !(e.target as Element).closest("li");
+
+/** Day column of the "all day" row under the pointer (the row is one element across the 7 days). */
+function columnAt(e: { clientX: number; currentTarget: Element }, days: number): number {
+  const rect = e.currentTarget.getBoundingClientRect();
+  if (rect.width === 0) return 0;
+  return Math.min(days - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * days)));
+}
 
 /**
  * Figma "CalendarWeekGrid": day headers, an "all day" row and the hour grid, with the tasks and
  * events placed by their time. Overlapping blocks share the column side by side. Each day column
  * is a labelled list, so screen readers get the blocks day by day and in time order.
  */
-export function CalendarWeekGrid({ days, items, now, onOpenTask }: CalendarWeekGridProps) {
+export function CalendarWeekGrid({
+  days,
+  items,
+  now,
+  onOpenTask,
+  onOpenEvent,
+  onSelectSlot,
+  onDropTask,
+}: CalendarWeekGridProps) {
   // All-day and multi-day items go to the "all day" row as bars; the hour grid keeps the rest.
   const timed = items.filter((item) => !isBannerItem(item));
   const bars = bannerLayout(items, days);
@@ -75,7 +103,18 @@ export function CalendarWeekGrid({ days, items, now, onOpenTask }: CalendarWeekG
         <div className="flex items-center justify-end border-t border-line pr-2 text-right text-caption leading-[14px] text-secondary">
           Todo el día
         </div>
-        <div className="relative col-span-7 min-w-0">
+        <div
+          className="relative col-span-7 min-w-0"
+          onClick={onSelectSlot && ((e) => onEmptySpace(e) && onSelectSlot(days[columnAt(e, days.length)], null))}
+          onDragOver={onDropTask && allowTaskDrop}
+          onDrop={
+            onDropTask &&
+            ((e) => {
+              const key = droppedTaskKey(e);
+              if (key) onDropTask(key, days[columnAt(e, days.length)], null);
+            })
+          }
+        >
           {/* Day columns behind the bars: borders and today's background. */}
           <div aria-hidden="true" className="absolute inset-0 grid grid-cols-7">
             {days.map((day) => (
@@ -103,7 +142,12 @@ export function CalendarWeekGrid({ days, items, now, onOpenTask }: CalendarWeekG
                       className={`w-full ${ends}`}
                     />
                   ) : (
-                    <CalendarEventBlock event={item.event} format="compact" className={`w-full ${ends}`} />
+                    <CalendarEventBlock
+                      event={item.event}
+                      format="compact"
+                      onOpen={onOpenEvent && (() => onOpenEvent(item.event))}
+                      className={`w-full ${ends}`}
+                    />
                   )}
                 </li>
               );
@@ -130,12 +174,25 @@ export function CalendarWeekGrid({ days, items, now, onOpenTask }: CalendarWeekG
             }),
           );
           const nowTop = (now.getHours() + now.getMinutes() / 60 - first) * HOUR_HEIGHT;
+          const minutesUnder = (e: { clientY: number; currentTarget: Element }) =>
+            minutesAt(e.clientY - e.currentTarget.getBoundingClientRect().top, first);
 
           return (
             <div
               key={dayKey(day)}
+              data-day={dayKey(day)}
               className={`relative border-l border-line ${today ? "bg-selected/40" : ""}`}
               style={{ height: bodyHeight }}
+              // Mouse shortcut to "Agregar" at that time; keyboard users have the button.
+              onClick={onSelectSlot && ((e) => onEmptySpace(e) && onSelectSlot(day, minutesUnder(e)))}
+              onDragOver={onDropTask && allowTaskDrop}
+              onDrop={
+                onDropTask &&
+                ((e) => {
+                  const key = droppedTaskKey(e);
+                  if (key) onDropTask(key, day, minutesUnder(e));
+                })
+              }
             >
               {/* Hour lines. */}
               {hours.map((hour) => (
@@ -163,7 +220,11 @@ export function CalendarWeekGrid({ days, items, now, onOpenTask }: CalendarWeekG
                           className="w-full"
                         />
                       ) : (
-                        <CalendarEventBlock event={item.event} className="w-full" />
+                        <CalendarEventBlock
+                          event={item.event}
+                          onOpen={onOpenEvent && (() => onOpenEvent(item.event))}
+                          className="w-full"
+                        />
                       )}
                     </li>
                   );

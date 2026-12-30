@@ -1,3 +1,4 @@
+import { TASK_DRAG_TYPE } from "../services/calendar";
 import { formatShortDate, todayIso } from "../services/dates";
 import type { UserTask } from "../services/tasks";
 import { Icon } from "./Icon";
@@ -6,24 +7,32 @@ import { PriorityIndicator } from "./PriorityIndicator";
 type UpcomingTaskItemProps = {
   task: UserTask;
   onOpen: () => void;
+  /** "Planificar": opens the planning modal for this task, the keyboard way to what dragging does. */
+  onPlan?: () => void;
   /** Today as "YYYY-MM-DD", to tell overdue tasks; injectable for tests. */
   today?: string;
 };
 
 /**
- * Figma "UpcomingTaskItem": an unplanned task of the "Próximas tareas" list. Clicking it opens
- * the task panel. The grip is only a visual cue for now: dragging it onto the calendar to plan
- * the task comes with "Planificar tarea" (KSK-53).
+ * Figma "UpcomingTaskItem": a task of the "Tareas por planificar" list. Clicking it opens
+ * the task panel. Dragging it onto the calendar opens the planning modal at that day and time.
  */
-export function UpcomingTaskItem({ task, onOpen, today = todayIso() }: UpcomingTaskItemProps) {
+export function UpcomingTaskItem({ task, onOpen, onPlan, today = todayIso() }: UpcomingTaskItemProps) {
   const overdue = task.dueDate !== null && task.dueDate < today;
 
   return (
     <article
       aria-label={task.name}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData(TASK_DRAG_TYPE, `${task.projectId}:${task.id}`);
+        e.dataTransfer.effectAllowed = "copy";
+      }}
       className="relative flex items-start gap-2 rounded-[10px] border border-line bg-white py-3 pr-3 pl-2 hover:border-line-strong"
     >
-      <Icon name="grip" size={20} />
+      <span className="cursor-grab" title="Arrastrá la tarea al calendario">
+        <Icon name="grip" size={20} />
+      </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         {/* Stretched button: the whole card opens the task. */}
         <button
@@ -50,6 +59,17 @@ export function UpcomingTaskItem({ task, onOpen, today = todayIso() }: UpcomingT
           )}
         </div>
       </div>
+      {onPlan && (
+        // Above the stretched button, so it gets its own clicks.
+        <button
+          type="button"
+          onClick={onPlan}
+          aria-label={`Planificar ${task.name}`}
+          className="relative z-10 shrink-0 rounded-full border border-line-strong px-3 py-1 text-caption-strong text-green hover:bg-selected"
+        >
+          Planificar
+        </button>
+      )}
     </article>
   );
 }

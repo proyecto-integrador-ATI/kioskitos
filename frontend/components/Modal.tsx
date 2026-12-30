@@ -28,7 +28,12 @@ export function Modal({ title, onClose, busy = false, children }: ModalProps) {
     <div
       // items-start + my-auto: centered when it fits, scrollable from the top when it does not.
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-6"
-      onKeyDown={(e) => e.key === "Escape" && close()}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        // A modal opened from another one (e.g. "Quitar" in a summary) closes alone.
+        e.stopPropagation();
+        close();
+      }}
     >
       <div
         role="dialog"

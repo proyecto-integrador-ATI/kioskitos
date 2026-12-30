@@ -137,7 +137,7 @@ public sealed class TasksDatabaseTests(KioskitosWebApplicationFactory factory)
     public async Task ListPending_ReturnsEveryPendingTaskOnceWhateverItsBlocks()
     {
         var seed = new Seed();
-        var unplanned = seed.AddTask(seed.Design, "Sin bloques");
+        var unplanned = seed.AddTask(seed.Design, "Sin bloques", estimatedHours: 2.5m);
         var planned = seed.AddTask(seed.Generic, "Con dos bloques", WeekStart.AddHours(10));
         planned.Plan(new TimeSlot(WeekEnd.AddHours(10), WeekEnd.AddHours(11), false));
         seed.AddTask(seed.Design, "Terminada", WeekStart.AddHours(10), status: ProjectStatus.Finished);
@@ -150,6 +150,9 @@ public sealed class TasksDatabaseTests(KioskitosWebApplicationFactory factory)
             var found = await ReadAsync(seed.User.Id, UserTaskFilter.Pending);
 
             Assert.Equal(new[] { unplanned.Id, planned.Id }.Order(), found.Select(t => t.Id).Order());
+            // The planning screen uses it to suggest the length of a block.
+            Assert.Equal(2.5m, found.Single(t => t.Id == unplanned.Id).EstimatedHours);
+            Assert.Null(found.Single(t => t.Id == planned.Id).EstimatedHours);
         }
         finally
         {
@@ -202,9 +205,9 @@ public sealed class TasksDatabaseTests(KioskitosWebApplicationFactory factory)
 
         public ProjectTask AddTask(
             Stage stage, string name, DateTime? start = null, double hours = 1,
-            ProjectStatus status = ProjectStatus.Planning)
+            ProjectStatus status = ProjectStatus.Planning, decimal? estimatedHours = null)
         {
-            var task = new ProjectTask(stage.Id, name, null, null, null, false, null, status, TaskPriority.High);
+            var task = new ProjectTask(stage.Id, name, null, estimatedHours, null, false, null, status, TaskPriority.High);
             if (start is { } s)
             {
                 task.Plan(new TimeSlot(s, s.AddHours(hours), false));

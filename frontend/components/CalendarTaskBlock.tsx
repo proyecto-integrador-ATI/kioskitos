@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { formatTime, formatTimeRange, isMultiDaySpan, type TimeSpan } from "../services/calendar";
+import { formatAllDayDates, formatTime, formatTimeRange, isMultiDaySpan, type TimeSpan } from "../services/calendar";
 import { STATUS_LABELS, type ProjectStatus } from "../services/projects";
 import type { UserTask } from "../services/tasks";
 
@@ -14,7 +14,7 @@ const STRIPES: Record<ProjectStatus, string> = {
 };
 
 type CalendarTaskBlockProps = {
-  /** A planned task: plannedStart and plannedEnd are set. */
+  /** One planning block of a task: plannedStart and plannedEnd are set. */
   task: UserTask;
   /** "timed" fills its slot in the week grid; "compact" is one line, for the "all day" row and month cells. */
   format?: "timed" | "compact";
@@ -35,8 +35,8 @@ export const plannedSpan = (task: UserTask): TimeSpan => ({
 const taskContext = (task: UserTask) => `${task.clientName} · ${task.stageName ?? task.projectName}`;
 
 /**
- * Figma "CalendarTaskBlock": a planned Kioskitos task in the planning calendar. It is a button
- * that opens the task panel; its name for screen readers carries the status and the times, so
+ * Figma "CalendarTaskBlock": a planning block of a Kioskitos task in the planning calendar. It is
+ * a button that opens the block's summary; its name for screen readers carries the status and the times, so
  * the stripe color is never the only way to tell them.
  */
 export function CalendarTaskBlock({
@@ -48,7 +48,10 @@ export function CalendarTaskBlock({
   style,
 }: CalendarTaskBlockProps) {
   const span = plannedSpan(task);
-  const times = formatTimeRange(span);
+  // All-day blocks are UTC midnights: their dates matter, not their times.
+  const times = task.isAllDay
+    ? `todo el día, ${formatAllDayDates(task.plannedStart!, task.plannedEnd!)}`
+    : formatTimeRange(span);
   const status = STATUS_LABELS[task.status];
   const discarded = task.status === "Discarded";
   const textColor = discarded ? "text-secondary line-through" : "text-green";
@@ -68,7 +71,7 @@ export function CalendarTaskBlock({
       {format === "compact" ? (
         <span className="flex min-w-0 flex-1 items-center gap-1 px-2">
           {/* A bar over several days says when it starts, as Google Calendar does. */}
-          {isMultiDaySpan(span) && <span className="shrink-0 text-caption text-secondary">{formatTime(span.start)}</span>}
+          {!task.isAllDay && isMultiDaySpan(span) && <span className="shrink-0 text-caption text-secondary">{formatTime(span.start)}</span>}
           <span className={`truncate text-caption-strong ${textColor}`}>{task.name}</span>
         </span>
       ) : (

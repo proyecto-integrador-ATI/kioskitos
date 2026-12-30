@@ -2,27 +2,30 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { AddToAgendaModal, type AgendaStart } from "../../components/AddToAgendaModal";
 import { AppShell } from "../../components/AppShell";
 import { ButtonLink, Button } from "../../components/Button";
+import { EventSummary, TaskBlockSummary } from "../../components/CalendarItemSummary";
 import { CalendarMonthGrid } from "../../components/CalendarMonthGrid";
 import { CalendarWeekGrid } from "../../components/CalendarWeekGrid";
 import { EmptyState, LoadError, Loading } from "../../components/Feedback";
 import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/PageHeader";
-import { ScheduleEventButton } from "../../components/ScheduleEventButton";
 import { SegmentedControl } from "../../components/SegmentedControl";
 import { TaskPanel } from "../../components/TaskPanel";
 import { UpcomingTaskItem } from "../../components/UpcomingTaskItem";
 import { getToken } from "../../services/auth";
 import {
+  dayKey,
   periodLabel,
   shiftAnchor,
+  startOfDay,
   toCalendarItems,
   visibleRange,
   type CalendarItem,
   type CalendarView,
 } from "../../services/calendar";
-import { listEvents } from "../../services/events";
+import { listEvents, type CalendarEvent } from "../../services/events";
 import { listPlannedTasks, listUnplannedTasks, type UserTask } from "../../services/tasks";
 
 const noSubscribe = () => () => {};
@@ -31,6 +34,9 @@ const noSubscribe = () => () => {};
 const EVENTS_LIMIT = 500;
 
 type OpenTask = { projectId: string; taskId: string; context: string };
+
+/** What the summary modal shows: a task's planning block or an event, selected on the calendar. */
+type Summary = { kind: "task"; task: UserTask } | { kind: "event"; event: CalendarEvent };
 
 /**
  * Each result remembers the request it answers. When the period changes, the old result no
@@ -72,6 +78,8 @@ function PlanningView() {
   const [anchor, setAnchor] = useState(() => new Date());
   const [now, setNow] = useState(() => new Date());
   const [openTask, setOpenTask] = useState<OpenTask | null>(null);
+  const [agenda, setAgenda] = useState<AgendaStart | null>(null);
+  const [summary, setSummary] = useState<Summary | null>(null);
 
   // "attempt" counters are part of the request key, so "Reintentar" shows "loading" again.
   // "refresh" counters reload quietly after a change made here (the old data stays visible).
@@ -79,6 +87,7 @@ function PlanningView() {
   const [calendarRefresh, setCalendarRefresh] = useState(0);
   const [upcomingAttempt, setUpcomingAttempt] = useState(0);
   const [upcomingRefresh, setUpcomingRefresh] = useState(0);
+  const [panelRefresh, setPanelRefresh] = useState(0);
   const [calendar, setCalendar] = useState<Loaded<CalendarItem[]> | null>(null);
   const [upcoming, setUpcoming] = useState<Loaded<UserTask[]> | null>(null);
 
@@ -88,8 +97,15 @@ function PlanningView() {
   const calendarKey = `${rangeStart}-${rangeEnd}-${calendarAttempt}`;
   const upcomingKey = String(upcomingAttempt);
 
-  // With cacheComponents the page is hidden, not unmounted: close the panel when leaving.
-  useLayoutEffect(() => () => setOpenTask(null), []);
+  // With cacheComponents the page is hidden, not unmounted: close the panel and modals when leaving.
+  useLayoutEffect(
+    () => () => {
+      setOpenTask(null);
+      setAgenda(null);
+      setSummary(null);
+    },
+    [],
+  );
 
   // Moves the "now" line; the effect also re-runs every time the hidden page becomes visible.
   useEffect(() => {
@@ -117,7 +133,8 @@ function PlanningView() {
 
   useEffect(() => {
     let current = true;
-    listUnplannedTasks()
+    // From the start of the local day: a task planned only on past days is to plan again.
+    listUnplannedTasks(startOfDay(new Date()))
       .then((tasks) => current && setUpcoming({ key: upcomingKey, kind: "loaded", data: tasks }))
       .catch(() => current && setUpcoming({ key: upcomingKey, kind: "error" }));
     return () => {
@@ -125,10 +142,16 @@ function PlanningView() {
     };
   }, [upcomingKey, upcomingRefresh]);
 
-  /** A task changed or was deleted from the panel: it may move between the calendar and the list. */
+  /** A task or one of its blocks changed: it may move between the calendar and the list. */
   function reloadTasks() {
     setCalendarRefresh((n) => n + 1);
     setUpcomingRefresh((n) => n + 1);
+  }
+
+  /** A block changed outside the panel: the open task may be the one it belongs to. */
+  function reloadTasksAndPanel() {
+    reloadTasks();
+    setPanelRefresh((n) => n + 1);
   }
 
   const openUserTask = (task: UserTask) =>
@@ -136,6 +159,16 @@ function PlanningView() {
 
   const calendarState = calendar?.key === calendarKey ? calendar : null;
   const upcomingState = upcoming?.key === upcomingKey ? upcoming : null;
+
+  /** A task dragged from "Tareas por planificar": opens the planning form at that day and time. */
+  function dropTask(taskKey: string, day: Date, startMinutes: number | null) {
+    const tasks = upcomingState?.kind === "loaded" ? upcomingState.data : [];
+    const task = tasks.find((t) => `${t.projectId}:${t.id}` === taskKey);
+    setAgenda({ kind: "task", slot: { date: dayKey(day), startMinutes }, task });
+  }
+
+  const selectSlot = (day: Date, startMinutes: number | null) =>
+    setAgenda({ kind: "event", slot: { date: dayKey(day), startMinutes } });
   const items = calendarState?.kind === "loaded" ? calendarState.data : [];
   const unit = view === "week" ? "Semana" : "Mes";
 
@@ -154,6 +187,8 @@ function PlanningView() {
               reloadTasks();
             }}
             onStatusChanged={reloadTasks}
+            onPlanningChanged={reloadTasks}
+            refreshKey={panelRefresh}
           />
         )
       }
@@ -161,7 +196,11 @@ function PlanningView() {
       <PageHeader
         title={TITLE}
         subtitle={SUBTITLE}
-        actions={<ScheduleEventButton onSaved={() => setCalendarRefresh((n) => n + 1)} />}
+        actions={
+          <Button icon="plus" onClick={() => setAgenda({ kind: "event" })}>
+            Agregar
+          </Button>
+        }
       />
 
       <div className="-mt-2 flex flex-wrap items-center gap-3">
@@ -206,14 +245,25 @@ function PlanningView() {
         <section aria-label="Calendario" className="flex min-w-0 flex-1 flex-col gap-3">
           <div className="relative" aria-busy={calendarState === null}>
             {view === "week" ? (
-              <CalendarWeekGrid days={range.days} items={items} now={now} onOpenTask={openUserTask} />
+              <CalendarWeekGrid
+                days={range.days}
+                items={items}
+                now={now}
+                onOpenTask={(task) => setSummary({ kind: "task", task })}
+                onOpenEvent={(event) => setSummary({ kind: "event", event })}
+                onSelectSlot={selectSlot}
+                onDropTask={dropTask}
+              />
             ) : (
               <CalendarMonthGrid
                 days={range.days}
                 month={anchor}
                 items={items}
                 now={now}
-                onOpenTask={openUserTask}
+                onOpenTask={(task) => setSummary({ kind: "task", task })}
+                onOpenEvent={(event) => setSummary({ kind: "event", event })}
+                onSelectDay={(day) => selectSlot(day, null)}
+                onDropTask={(taskKey, day) => dropTask(taskKey, day, null)}
                 onShowDay={(day) => {
                   setView("week");
                   setAnchor(day);
@@ -234,11 +284,13 @@ function PlanningView() {
               </Overlay>
             )}
             {calendarState?.kind === "loaded" && items.length === 0 && (
-              <Overlay>
+              <Overlay passThrough>
                 <p className="text-small-strong text-green">
                   No tenés tareas ni eventos {view === "week" ? "esta semana" : "este mes"}
                 </p>
-                <p className="text-small text-secondary">Arrastrá una tarea de “Próximas tareas” o creá un evento.</p>
+                <p className="text-small text-secondary">
+                  Arrastrá una tarea de “Tareas por planificar” o tocá «Agregar».
+                </p>
               </Overlay>
             )}
           </div>
@@ -247,10 +299,11 @@ function PlanningView() {
 
         <section aria-labelledby="upcoming-title" className="flex flex-col gap-3 xl:w-[280px] xl:shrink-0">
           <h2 id="upcoming-title" className="text-special-header text-green">
-            Próximas tareas
+            Tareas por planificar
           </h2>
           <p className="text-caption text-secondary">
-            Tareas sin planificar, por prioridad y entrega. Arrastrá una al calendario para planificarla.
+            Tareas pendientes sin nada planificado de hoy en adelante, por prioridad y entrega. Arrastrá una al calendario o
+            tocá «Planificar».
           </p>
           {upcomingState === null && (
             <>
@@ -264,14 +317,14 @@ function PlanningView() {
           )}
           {upcomingState?.kind === "error" && (
             <LoadError
-              message="No pudimos cargar tus próximas tareas. Probá de nuevo."
+              message="No pudimos cargar tus tareas por planificar. Probá de nuevo."
               onRetry={() => setUpcomingAttempt((n) => n + 1)}
             />
           )}
           {upcomingState?.kind === "loaded" &&
             (upcomingState.data.length === 0 ? (
               <EmptyState
-                title="No tenés tareas sin planificar"
+                title="No tenés tareas por planificar"
                 description="Las tareas nuevas de tus proyectos van a aparecer acá."
                 action={
                   <ButtonLink variant="secondary" href="/projects">
@@ -283,13 +336,45 @@ function PlanningView() {
               <ul className="flex flex-col gap-3">
                 {upcomingState.data.map((task) => (
                   <li key={task.id}>
-                    <UpcomingTaskItem task={task} onOpen={() => openUserTask(task)} />
+                    <UpcomingTaskItem
+                      task={task}
+                      onOpen={() => openUserTask(task)}
+                      onPlan={() => setAgenda({ kind: "task", task })}
+                    />
                   </li>
                 ))}
               </ul>
             ))}
         </section>
       </div>
+
+      {agenda && (
+        <AddToAgendaModal
+          start={agenda}
+          onClose={() => setAgenda(null)}
+          onEventSaved={() => setCalendarRefresh((n) => n + 1)}
+          onPlanned={reloadTasksAndPanel}
+          onGone={reloadTasksAndPanel}
+        />
+      )}
+      {summary?.kind === "task" && (
+        <TaskBlockSummary
+          task={summary.task}
+          onClose={() => setSummary(null)}
+          onOpenTask={() => {
+            setSummary(null);
+            openUserTask(summary.task);
+          }}
+          onChanged={reloadTasksAndPanel}
+        />
+      )}
+      {summary?.kind === "event" && (
+        <EventSummary
+          event={summary.event}
+          onClose={() => setSummary(null)}
+          onChanged={() => setCalendarRefresh((n) => n + 1)}
+        />
+      )}
     </AppShell>
   );
 }
@@ -308,11 +393,16 @@ function RoundButton({ label, onClick, children }: { label: string; onClick: () 
   );
 }
 
-/** Message box centered over the calendar: loading, error or empty. */
-function Overlay({ children }: { children: ReactNode }) {
+/**
+ * Message box centered over the calendar: loading, error or empty. With `passThrough` the pointer
+ * reaches the grid below, so a task can also be dropped on the message.
+ */
+function Overlay({ passThrough = false, children }: { passThrough?: boolean; children: ReactNode }) {
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
-      <div className="pointer-events-auto flex w-full max-w-[360px] flex-col items-center gap-2 rounded-[10px] border border-dashed border-line bg-white p-6 text-center [&_[role=alert]]:items-center">
+      <div
+        className={`${passThrough ? "" : "pointer-events-auto"} flex w-full max-w-[360px] flex-col items-center gap-2 rounded-[10px] border border-dashed border-line bg-white p-6 text-center [&_[role=alert]]:items-center`}
+      >
         {children}
       </div>
     </div>
@@ -331,7 +421,7 @@ function Legend() {
         <Icon name="calendar" size={12} />
         Evento de Google Calendar
       </span>
-      <span>Hacé clic en una tarea o un evento para ver su detalle.</span>
+      <span>Hacé clic en una tarea o un evento para ver su resumen, o en un hueco para agregar algo.</span>
     </div>
   );
 }

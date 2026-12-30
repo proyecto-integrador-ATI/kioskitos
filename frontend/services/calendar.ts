@@ -13,6 +13,22 @@ export const HOUR_HEIGHT = 48;
 /** Hours the week grid always shows: from 08:00 to 19:00 (the last row is 18:00–19:00). */
 export const DEFAULT_HOURS = { first: 8, last: 19 } as const;
 
+/** Drag data type of a task dragged from "Tareas por planificar"; its value is "projectId:taskId". */
+export const TASK_DRAG_TYPE = "application/x-kioskitos-task";
+
+/** Clicks and drops on the week grid snap to half hours. */
+export const SLOT_MINUTES = 30;
+
+/**
+ * Minutes since midnight at `y` pixels from the top of the week grid's first hour, snapped down
+ * to the half hour and kept inside the day.
+ */
+export function minutesAt(y: number, firstHour: number): number {
+  const minutes = firstHour * 60 + (y / HOUR_HEIGHT) * 60;
+  const snapped = Math.floor(minutes / SLOT_MINUTES) * SLOT_MINUTES;
+  return Math.min(Math.max(snapped, 0), 24 * 60 - SLOT_MINUTES);
+}
+
 /** Shortest block, so a 15-minute task is still readable and clickable. */
 export const MIN_BLOCK_HEIGHT = HOUR_HEIGHT / 2;
 
@@ -244,21 +260,26 @@ export function longDayLabel(date: Date): string {
   return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} ${date.getDate()} de ${MONTHS[date.getMonth()]}`;
 }
 
-/** What the calendar draws: a planned task or an event, with its span as local dates. */
+/**
+ * What the calendar draws: a planning block of a task or an event, with its span as local dates.
+ * A task planned several times gives one item per block.
+ */
 export type CalendarItem =
-  | { kind: "task"; id: string; task: UserTask; start: Date; end: Date }
+  | { kind: "task"; id: string; task: UserTask; start: Date; end: Date; allDay: boolean }
   | { kind: "event"; id: string; event: CalendarEvent; start: Date; end: Date; allDay: boolean };
 
-/** Planned tasks and events as calendar items. Tasks without a slot are skipped. */
+/** Planning blocks and events as calendar items. Task rows without a block are skipped. */
 export function toCalendarItems(tasks: UserTask[], events: CalendarEvent[]): CalendarItem[] {
   const taskItems: CalendarItem[] = tasks
     .filter((task) => task.plannedStart && task.plannedEnd)
     .map((task) => ({
       kind: "task",
-      id: `task-${task.id}`,
+      // The block id: the same task can be on the calendar more than once.
+      id: `task-${task.planningId ?? task.id}`,
       task,
       start: new Date(task.plannedStart!),
       end: new Date(task.plannedEnd!),
+      allDay: task.isAllDay,
     }));
   const eventItems: CalendarItem[] = events.map((event) => ({
     kind: "event",
@@ -271,7 +292,13 @@ export function toCalendarItems(tasks: UserTask[], events: CalendarEvent[]): Cal
   return [...taskItems, ...eventItems];
 }
 
-export const isAllDayItem = (item: CalendarItem) => item.kind === "event" && item.allDay;
+export const isAllDayItem = (item: CalendarItem) => item.allDay;
+
+/** The item's UTC start and end as the API sent them. */
+const apiDates = (item: CalendarItem) =>
+  item.kind === "event"
+    ? { startsAt: item.event.startsAt, endsAt: item.event.endsAt }
+    : { startsAt: item.task.plannedStart!, endsAt: item.task.plannedEnd! };
 
 /**
  * Items drawn as a bar across the days they cover, as Google Calendar does: all-day events and
@@ -279,10 +306,11 @@ export const isAllDayItem = (item: CalendarItem) => item.kind === "event" && ite
  */
 export const isBannerItem = (item: CalendarItem) => isAllDayItem(item) || isMultiDaySpan(item);
 
-/** Whether the item covers that local day (all-day events by their UTC date, see allDayDates). */
+/** Whether the item covers that local day (all-day items by their UTC date, see allDayDates). */
 function coversDay(item: CalendarItem, day: Date): boolean {
-  if (item.kind === "event" && item.allDay) {
-    return allDayDates(item.event.startsAt, item.event.endsAt).includes(dayKey(day));
+  if (item.allDay) {
+    const { startsAt, endsAt } = apiDates(item);
+    return allDayDates(startsAt, endsAt).includes(dayKey(day));
   }
   return clipToDay(item, day) !== null;
 }

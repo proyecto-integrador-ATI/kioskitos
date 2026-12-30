@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { listPlannedTasks, listUnplannedTasks } from "./tasks";
+import { listPendingTasks, listPlannedTasks, listUnplannedTasks } from "./tasks";
 
 const apiFetch = vi.fn();
 
@@ -30,9 +30,21 @@ describe("tasks service, planning lists", () => {
     expect(init).toEqual({ headers: { Authorization: "Bearer jwt" } });
   });
 
-  it("asks for the unplanned tasks", async () => {
-    await listUnplannedTasks();
+  it("asks for the tasks to plan from the start of the local day", async () => {
+    const since = new Date(2026, 11, 10); // local midnight
 
-    expect(apiFetch).toHaveBeenCalledWith("/api/tasks?unplanned=true", { headers: { Authorization: "Bearer jwt" } });
+    await listUnplannedTasks(since);
+
+    const [path, init] = apiFetch.mock.calls[0];
+    const query = new URLSearchParams(path.split("?")[1]);
+    expect(query.get("unplanned")).toBe("true");
+    expect(query.get("since")).toBe(since.toISOString());
+    expect(init).toEqual({ headers: { Authorization: "Bearer jwt" } });
+  });
+
+  it("asks for every pending task", async () => {
+    await listPendingTasks();
+
+    expect(apiFetch).toHaveBeenCalledWith("/api/tasks?pending=true", { headers: { Authorization: "Bearer jwt" } });
   });
 });
