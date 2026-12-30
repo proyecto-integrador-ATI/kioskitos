@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "../../services/apiError";
 import { TASK_DRAG_TYPE } from "../../services/calendar";
 import type { CalendarEvent } from "../../services/events";
 import type { UserTask } from "../../services/tasks";
@@ -204,7 +205,10 @@ describe("PlanningPage", () => {
     serve({ planned: [], unplanned: [], events: [] });
     render(<PlanningPage />);
 
-    expect(await screen.findByText("No tenés tareas ni eventos esta semana")).toBeInTheDocument();
+    const message = await screen.findByText("No tenés tareas ni eventos esta semana");
+    expect(message).toBeInTheDocument();
+    // The message must not catch the pointer: tasks are dropped on the grid below it.
+    expect(message.closest(".pointer-events-auto")).toBeNull();
     expect(await screen.findByText("No tenés tareas por planificar")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver proyectos" })).toHaveAttribute("href", "/projects");
   });
@@ -291,6 +295,44 @@ describe("PlanningPage", () => {
 
     expect(planningWrites()).toEqual([["/api/projects/p1/tasks/t1/plannings/b1", "DELETE", undefined]]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("says a block was already gone before closing its summary and reloading", async () => {
+    serve();
+    const answer = apiFetch.getMockImplementation()!;
+    apiFetch.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === "DELETE"
+        ? Promise.reject(new ApiError(404, { errorCode: "planning_not_found" } as never))
+        : answer(url, init),
+    );
+    render(<PlanningPage />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Diseñar logo, En curso/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Quitar" }));
+    const before = unplannedCalls().length;
+    await userEvent.click(screen.getByRole("button", { name: "Sí, quitar" }));
+
+    expect(await screen.findByText(/Ese bloque ya no existe/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(unplannedCalls().length).toBeGreaterThan(before);
+  });
+
+  it("reloads the open task panel when a block is removed from the calendar", async () => {
+    serve();
+    render(<PlanningPage />);
+    const block = await screen.findByRole("button", { name: /^Diseñar logo, En curso/ });
+    await userEvent.click(block);
+    await userEvent.click(screen.getByRole("button", { name: "Ver tarea" }));
+    const panelLoads = () => apiFetch.mock.calls.filter(([url]) => url === "/api/projects/p1/tasks/t1").length;
+    const before = panelLoads();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Diseñar logo, En curso/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Quitar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sí, quitar" }));
+
+    expect(panelLoads()).toBe(before + 1);
   });
 
   it("closes only the confirmation on Escape, keeping the summary open", async () => {

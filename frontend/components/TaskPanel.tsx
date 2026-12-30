@@ -9,7 +9,7 @@ import { formatLongDate } from "../services/dates";
 import { formatEventDates } from "../services/events";
 import { hasPlanningFrom, type TaskPlanning } from "../services/plannings";
 import { getProject, type Project, type ProjectStatus } from "../services/projects";
-import { changeTaskStatus, formatHours, getTask, type ProjectTask } from "../services/tasks";
+import { changeTaskStatus, formatHours, getTask, isPending, type ProjectTask } from "../services/tasks";
 import { Button, ButtonLink } from "./Button";
 import { DeleteTaskButton } from "./DeleteTaskButton";
 import { EventList } from "./EventList";
@@ -46,6 +46,8 @@ type TaskDetailsProps = {
   onDeleted?: (task: ProjectTask) => void;
   /** A planning block was added, moved or removed, e.g. to reload the calendar behind the panel. */
   onPlanningChanged?: () => void;
+  /** Change it to reload the task quietly, e.g. when a block was changed from the calendar. */
+  refreshKey?: number;
 };
 
 /** The planning modal of the detail: a new block, or the block to move. */
@@ -63,6 +65,7 @@ export function TaskDetails({
   onLoaded,
   onDeleted,
   onPlanningChanged,
+  refreshKey = 0,
 }: TaskDetailsProps) {
   const router = useRouter();
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -94,7 +97,7 @@ export function TaskDetails({
     };
     // onLoaded is a one-shot hook for the first load, not a reason to reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, taskId, taskVersion]);
+  }, [projectId, taskId, taskVersion, refreshKey]);
 
   function planningChanged() {
     setTaskVersion((v) => v + 1);
@@ -208,6 +211,7 @@ export function TaskDetails({
         projectId={project.id}
         taskId={task.id}
         plannings={task.plannings}
+        pending={isPending(task)}
         onMove={(planning) => setPlanModal({ planning })}
         onRemoved={planningChanged}
       />
@@ -239,17 +243,19 @@ type PlanningSectionProps = {
   projectId: string;
   taskId: string;
   plannings: TaskPlanning[];
+  /** Finished and discarded tasks are never "Por planificar". */
+  pending: boolean;
   onMove: (planning: TaskPlanning) => void;
   onRemoved: () => void;
 };
 
 /**
  * "Planificación": the task's blocks, past and upcoming, each with "Mover" and "Quitar". Without
- * blocks from today on, the task is "Por planificar" and shows up in that list of the planning screen.
+ * blocks from today on, a pending task is "Por planificar" and shows up in that list of the planning screen.
  */
-function PlanningSection({ projectId, taskId, plannings, onMove, onRemoved }: PlanningSectionProps) {
+function PlanningSection({ projectId, taskId, plannings, pending, onMove, onRemoved }: PlanningSectionProps) {
   const today = startOfDay(new Date());
-  const toPlan = !hasPlanningFrom(plannings, today);
+  const toPlan = pending && !hasPlanningFrom(plannings, today);
 
   return (
     <section aria-labelledby={`plannings-${taskId}`} className="flex flex-col gap-2 text-small">

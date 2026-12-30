@@ -186,14 +186,18 @@ describe("TaskPage", () => {
     const UPCOMING = { id: "b2", startsAt: "2099-03-02T00:00:00Z", endsAt: "2099-03-03T00:00:00Z", isAllDay: true };
 
     /** Answers like `answer`, plus the plannings endpoints: `plan` decides the result of a write. */
-    function serveWith(plannings: unknown[], plan: () => Promise<unknown> = () => Promise.resolve({})) {
+    function serveWith(
+      plannings: unknown[],
+      plan: () => Promise<unknown> = () => Promise.resolve({}),
+      status = TASK.status,
+    ) {
       apiFetch.mockImplementation((path: string) =>
         path.startsWith("/api/events")
           ? Promise.resolve([])
           : path.includes("/plannings")
             ? plan()
             : path.includes("/tasks/")
-              ? Promise.resolve({ ...TASK, plannings })
+              ? Promise.resolve({ ...TASK, plannings, status })
               : Promise.resolve(PROJECT),
       );
     }
@@ -223,6 +227,14 @@ describe("TaskPage", () => {
       expect(section.queryByText("Por planificar")).not.toBeInTheDocument();
       expect(section.getAllByRole("listitem")).toHaveLength(2);
       expect(section.getByText(/2 mar 2099 · Todo el día/)).toBeInTheDocument();
+    });
+
+    it.each(["Finished", "Discarded"])("does not say a %s task is to plan", async (status) => {
+      serveWith([PAST], undefined, status);
+      render(<TaskPage />);
+
+      const section = within(await screen.findByRole("region", { name: "Planificación" }));
+      expect(section.queryByText("Por planificar")).not.toBeInTheDocument();
     });
 
     it("plans the task for a whole day and reloads it", async () => {

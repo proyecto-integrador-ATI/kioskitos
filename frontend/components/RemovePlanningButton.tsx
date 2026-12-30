@@ -12,7 +12,7 @@ type RemovePlanningButtonProps = {
   /** "Quitar el bloque del 22 dic", so a list of blocks has distinct buttons. */
   ariaLabel?: string;
   variant?: ButtonStyle;
-  /** Called once the block is removed, and also when it was already gone. */
+  /** Called once the block is removed; when it was already gone, after the user closes that message. */
   onRemoved: () => void;
 };
 
@@ -28,11 +28,14 @@ export function RemovePlanningButton({
   const [open, setOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [gone, setGone] = useState(false);
 
   function close() {
     if (removing) return;
     setOpen(false);
     setError(null);
+    // Reported only now: reloading unmounts this button, and the message with it.
+    if (gone) onRemoved();
   }
 
   async function confirm() {
@@ -45,8 +48,7 @@ export function RemovePlanningButton({
       onRemoved();
     } catch (err) {
       setError(planningErrorMessage(err, "No pudimos quitar el bloque. Probá de nuevo."));
-      // Already gone: whoever shows the block must reload.
-      if (isPlanningGone(err)) onRemoved();
+      setGone(isPlanningGone(err));
     } finally {
       setRemoving(false);
     }

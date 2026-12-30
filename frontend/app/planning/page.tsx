@@ -87,6 +87,7 @@ function PlanningView() {
   const [calendarRefresh, setCalendarRefresh] = useState(0);
   const [upcomingAttempt, setUpcomingAttempt] = useState(0);
   const [upcomingRefresh, setUpcomingRefresh] = useState(0);
+  const [panelRefresh, setPanelRefresh] = useState(0);
   const [calendar, setCalendar] = useState<Loaded<CalendarItem[]> | null>(null);
   const [upcoming, setUpcoming] = useState<Loaded<UserTask[]> | null>(null);
 
@@ -147,6 +148,12 @@ function PlanningView() {
     setUpcomingRefresh((n) => n + 1);
   }
 
+  /** A block changed outside the panel: the open task may be the one it belongs to. */
+  function reloadTasksAndPanel() {
+    reloadTasks();
+    setPanelRefresh((n) => n + 1);
+  }
+
   const openUserTask = (task: UserTask) =>
     setOpenTask({ projectId: task.projectId, taskId: task.id, context: taskContext(task) });
 
@@ -181,6 +188,7 @@ function PlanningView() {
             }}
             onStatusChanged={reloadTasks}
             onPlanningChanged={reloadTasks}
+            refreshKey={panelRefresh}
           />
         )
       }
@@ -276,7 +284,7 @@ function PlanningView() {
               </Overlay>
             )}
             {calendarState?.kind === "loaded" && items.length === 0 && (
-              <Overlay>
+              <Overlay passThrough>
                 <p className="text-small-strong text-green">
                   No tenés tareas ni eventos {view === "week" ? "esta semana" : "este mes"}
                 </p>
@@ -345,8 +353,8 @@ function PlanningView() {
           start={agenda}
           onClose={() => setAgenda(null)}
           onEventSaved={() => setCalendarRefresh((n) => n + 1)}
-          onPlanned={reloadTasks}
-          onGone={reloadTasks}
+          onPlanned={reloadTasksAndPanel}
+          onGone={reloadTasksAndPanel}
         />
       )}
       {summary?.kind === "task" && (
@@ -357,7 +365,7 @@ function PlanningView() {
             setSummary(null);
             openUserTask(summary.task);
           }}
-          onChanged={reloadTasks}
+          onChanged={reloadTasksAndPanel}
         />
       )}
       {summary?.kind === "event" && (
@@ -385,11 +393,16 @@ function RoundButton({ label, onClick, children }: { label: string; onClick: () 
   );
 }
 
-/** Message box centered over the calendar: loading, error or empty. */
-function Overlay({ children }: { children: ReactNode }) {
+/**
+ * Message box centered over the calendar: loading, error or empty. With `passThrough` the pointer
+ * reaches the grid below, so a task can also be dropped on the message.
+ */
+function Overlay({ passThrough = false, children }: { passThrough?: boolean; children: ReactNode }) {
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
-      <div className="pointer-events-auto flex w-full max-w-[360px] flex-col items-center gap-2 rounded-[10px] border border-dashed border-line bg-white p-6 text-center [&_[role=alert]]:items-center">
+      <div
+        className={`${passThrough ? "" : "pointer-events-auto"} flex w-full max-w-[360px] flex-col items-center gap-2 rounded-[10px] border border-dashed border-line bg-white p-6 text-center [&_[role=alert]]:items-center`}
+      >
         {children}
       </div>
     </div>
